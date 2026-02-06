@@ -1,0 +1,1578 @@
+
+import React, { useState, useCallback, useEffect, useRef } from 'react';
+import { BrowserRouter, Routes, Route, useNavigate, useParams, Navigate } from 'react-router-dom';
+import { UserInput, AgentProgress, AgentID, SharedState, ProductSnapshot } from './types';
+import InputForm from './components/InputForm';
+import ProgressTracker from './components/ProgressTracker';
+import StrategyDisplay from './components/StrategyDisplay';
+import { runAgent, compileFinalPlan, sleep } from './services/geminiService';
+import { exportToPDF, getPhaseFilename } from './utils/pdfExport';
+import { DailyContentProgress } from './components/DailyContentProgress';
+import { saveStrategyToLocal } from './utils/localStorage';
+import Content360Dashboard from './components/Content360Dashboard';
+import MasterContentCalendar from './components/MasterContentCalendar';
+import { PhaseReports } from './components/PhaseReports';
+import { testConnection, supabase } from './src/config/supabase';
+import { BrandSelection } from './src/components/BrandSelection';
+import BrandDashboard from './src/components/BrandDashboard';
+import { CampaignDashboard } from './components/CampaignDashboard';
+import { db } from './src/services/database';
+import { scrapeWebsite, formatScrapedDataForAI } from './services/websiteScraperService';
+
+const INITIAL_AGENTS: AgentProgress[] = [
+  { id: AgentID.ORCHESTRATOR, name: 'Orchestrator', phase: 0, status: 'idle' },
+  { id: AgentID.MARKET_INTEL, name: 'Market Intelligence', phase: 1, status: 'idle' },
+  { id: AgentID.COMPETITOR_ANALYSIS, name: 'Competitor Analysis', phase: 1, status: 'idle' },
+  { id: AgentID.AUDIENCE_DISCOVERY, name: 'Audience Discovery', phase: 1, status: 'idle' },
+  { id: AgentID.CHANNEL_INTEL, name: 'Channel Intelligence', phase: 1, status: 'idle' },
+  { id: AgentID.TREND_DETECTION, name: 'Trend Detection', phase: 1, status: 'idle' },
+  { id: AgentID.POSITIONING, name: 'Positioning Strategy', phase: 2, status: 'idle' },
+  { id: AgentID.MESSAGING, name: 'Messaging Architect', phase: 2, status: 'idle' },
+  { id: AgentID.NARRATIVE, name: 'Narrative Designer', phase: 2, status: 'idle' },
+  { id: AgentID.CAMPAIGN, name: 'Campaign Planner', phase: 2, status: 'idle' },
+  { id: AgentID.CONTENT, name: 'Content Strategy', phase: 3, status: 'idle' },
+  { id: AgentID.COMMUNITY, name: 'Community Outreach', phase: 3, status: 'idle' },
+  { id: AgentID.PERFORMANCE, name: 'Performance Framework', phase: 3, status: 'idle' },
+  { id: 'final_compilation', name: 'Plan Consolidation', phase: 4, status: 'idle' },
+  { id: AgentID.BRAND_TONE_CURATOR, name: 'Brand Tone Selection', phase: 5, status: 'idle' },
+  { id: AgentID.DAILY_CONTENT_SCHEDULER, name: 'Content Scheduler', phase: 5, status: 'idle' },
+  { id: AgentID.VISUAL_CONCEPTOR, name: 'Visual Conceptor', phase: 5, status: 'idle' },
+  { id: AgentID.PACKAGE_ASSEMBLER, name: 'Package Assembler', phase: 5, status: 'idle' },
+];
+
+type FlowStep = 'brand_selection' | 'brand_dashboard' | 'input' | 'processing' | 'checkpoint' | 'tone_selection' | 'execution_generation' | 'generatingDaily' | 'content_preview' | 'roadmap_360' | 'master_calendar' | 'error';
+
+function App() {
+  return (
+    <Routes>
+      <Route path="/" element={<AppContent />} />
+      <Route path="/brands" element={<AppContent initialView="brand_selection" />} />
+      <Route path="/brands/:brandId" element={<AppContent initialView="brand_dashboard" />} />
+      <Route path="/brands/:brandId/campaigns" element={<AppContent initialView="brand_dashboard" />} />
+      <Route path="/brands/:brandId/campaigns/:campaignId" element={<AppContent initialView="master_calendar" />} />
+      <Route path="/brands/:brandId/campaigns/:campaignId/create" element={<AppContent initialView="input" />} />
+      <Route path="/brands/:brandId/campaigns/:campaignId/processing" element={<AppContent initialView="processing" />} />
+      <Route path="/brands/:brandId/campaigns/:campaignId/checkpoint" element={<AppContent initialView="checkpoint" />} />
+      <Route path="/brands/:brandId/campaigns/:campaignId/roadmap" element={<AppContent initialView="roadmap_360" />} />
+      <Route path="/brands/:brandId/campaigns/:campaignId/calendar" element={<AppContent initialView="master_calendar" />} />
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  );
+}
+
+interface AppContentProps {
+  initialView?: FlowStep;
+}
+
+function AppContent({ initialView = 'brand_selection' }: AppContentProps) {
+  const navigate = useNavigate();
+  const params = useParams<{ brandId?: string; campaignId?: string }>();
+  
+  const [view, setView] = useState<FlowStep>(initialView);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [agents, setAgents] = useState<AgentProgress[]>(INITIAL_AGENTS);
+  const [currentPhase, setCurrentPhase] = useState<string>('');
+  const [lastInputData, setLastInputData] = useState<any>(null); // Store input data for retry
+  
+  // Brand management state
+  const [selectedBrandId, setSelectedBrandId] = useState<string | null>(params.brandId || null);
+  const [selectedBrandName, setSelectedBrandName] = useState<string>('');
+  const [currentStrategyId, setCurrentStrategyId] = useState<string | null>(params.campaignId || null);
+  
+  // Temporary anonymous user ID (until auth is implemented)
+  const ANONYMOUS_USER_ID = '00000000-0000-0000-0000-000000000000';
+  
+  // Navigation helper that updates both view state and URL
+  const navigateToView = useCallback((newView: FlowStep, updateUrl = true) => {
+    console.log('🧭 Navigating to:', newView);
+    setView(newView);
+    
+    if (!updateUrl) return;
+    
+    // Update URL based on view
+    if (newView === 'brand_selection') {
+      navigate('/brands');
+    } else if (newView === 'brand_dashboard' && selectedBrandId) {
+      navigate(`/brands/${selectedBrandId}/campaigns`);
+    } else if (newView === 'input' && selectedBrandId && currentStrategyId) {
+      navigate(`/brands/${selectedBrandId}/campaigns/${currentStrategyId}/create`);
+    } else if (newView === 'processing' && selectedBrandId && currentStrategyId) {
+      navigate(`/brands/${selectedBrandId}/campaigns/${currentStrategyId}/processing`);
+    } else if (newView === 'checkpoint' && selectedBrandId && currentStrategyId) {
+      navigate(`/brands/${selectedBrandId}/campaigns/${currentStrategyId}/checkpoint`);
+    } else if (newView === 'roadmap_360' && selectedBrandId && currentStrategyId) {
+      navigate(`/brands/${selectedBrandId}/campaigns/${currentStrategyId}/roadmap`);
+    } else if (newView === 'master_calendar' && selectedBrandId && currentStrategyId) {
+      navigate(`/brands/${selectedBrandId}/campaigns/${currentStrategyId}/calendar`);
+    }
+  }, [navigate, selectedBrandId, currentStrategyId]);
+  
+  // Log app startup
+  useEffect(() => {
+    console.log('🎯 =================================');
+    console.log('🎯 APP STARTED');
+    console.log('🎯 View:', view);
+    console.log('🎯 URL brandId:', params.brandId);
+    console.log('🎯 URL campaignId:', params.campaignId);
+    console.log('🎯 Supabase URL:', import.meta.env.VITE_SUPABASE_URL ? '✅ Set' : '❌ Missing');
+    console.log('🎯 Gemini Key:', process.env.API_KEY ? '✅ Set' : '❌ Missing');
+    console.log('🎯 =================================');
+  }, []);
+  
+  // Load campaign from URL params on mount
+  useEffect(() => {
+    if (params.campaignId && params.brandId) {
+      console.log('🔗 Loading from URL - Brand:', params.brandId, 'Campaign:', params.campaignId);
+      setSelectedBrandId(params.brandId);
+      setCurrentStrategyId(params.campaignId);
+      
+      // Load campaign data
+      loadExistingCampaign(params.campaignId);
+    } else if (params.brandId) {
+      console.log('🔗 Loading brand from URL:', params.brandId);
+      setSelectedBrandId(params.brandId);
+      setView('brand_dashboard');
+    }
+  }, [params.campaignId, params.brandId]);
+  
+  // Global error boundary
+  useEffect(() => {
+    const handleError = (event: ErrorEvent) => {
+      console.error('🚨 GLOBAL ERROR CAUGHT:');
+      console.error('Message:', event.message);
+      console.error('Filename:', event.filename);
+      console.error('Line:', event.lineno, 'Column:', event.colno);
+      console.error('Error object:', event.error);
+      
+      navigateToView('error');
+      setErrorMessage(`Application error: ${event.message}`);
+    };
+
+    const handleRejection = (event: PromiseRejectionEvent) => {
+      console.error('🚨 UNHANDLED PROMISE REJECTION:');
+      console.error('Reason:', event.reason);
+      
+      navigateToView('error');
+      setErrorMessage(`Promise rejection: ${event.reason?.message || event.reason}`);
+    };
+
+    window.addEventListener('error', handleError);
+    window.addEventListener('unhandledrejection', handleRejection);
+
+    return () => {
+      window.removeEventListener('error', handleError);
+      window.removeEventListener('unhandledrejection', handleRejection);
+    };
+  }, []);
+  
+  // Test Supabase connection on app load
+  useEffect(() => {
+    const checkConnection = async () => {
+      console.log('🔌 Testing Supabase connection...');
+      const connected = await testConnection();
+      if (connected) {
+        console.log('✅ Database ready for use');
+      } else {
+        console.log('❌ Database connection failed - check your .env file');
+        console.log('📝 Make sure VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY are set');
+      }
+    };
+    
+    checkConnection();
+  }, []);
+  const [sharedState, setSharedState] = useState<SharedState>({
+    user_input: null,
+    product_snapshot: null,
+    phase_1_outputs: {},
+    phase_2_outputs: {},
+    phase_3_outputs: {},
+    final_plan: null
+  });
+
+  // Use a ref for the latest sharedState to avoid re-binding window functions constantly
+  const stateRef = useRef(sharedState);
+  useEffect(() => {
+    stateRef.current = sharedState;
+  }, [sharedState]);
+
+  const updateAgent = useCallback((id: string, updates: Partial<AgentProgress>) => {
+    setAgents(prev => prev.map(a => a.id === id ? { ...a, ...updates } : a));
+  }, []);
+
+  const triggerUIRender = async (data: any, contextDescription: string): Promise<boolean> => {
+    const maxAttempts = 3;
+    let attempt = 0;
+    
+    while (attempt < maxAttempts) {
+      try {
+        attempt++;
+        console.log(`Rendering attempt ${attempt}/${maxAttempts} for ${contextDescription}...`);
+        
+        const renderRes = await runAgent(AgentID.UI_RENDERER, stateRef.current, `Context: ${contextDescription}. JSON Data: ${JSON.stringify(data)}`);
+        setSharedState(prev => ({ ...prev, rendered_html: renderRes.html }));
+        
+        console.log(`✓ Rendering successful for ${contextDescription}`);
+        return true;
+        
+      } catch (error) {
+        console.error(`Render attempt ${attempt} failed:`, error);
+        
+        if (attempt < maxAttempts) {
+          const delay = attempt * 3000; // 3s, 6s, 9s
+          console.log(`Waiting ${delay}ms before retry...`);
+          await new Promise(resolve => setTimeout(resolve, delay));
+        } else {
+          console.log(`⚠️ Skipping render after ${maxAttempts} attempts. Proceeding with data...`);
+          // Don't throw error, just skip rendering
+          return false;
+        }
+      }
+    }
+    return false;
+  };
+
+  const selectToneAndGenerate = async (tone: any) => {
+    navigateToView('execution_generation');
+    const nextState = { ...stateRef.current, selected_tone: tone };
+    setSharedState(nextState);
+    
+    try {
+      updateAgent(AgentID.DAILY_CONTENT_SCHEDULER, { status: 'running' });
+      await generateDailyContentIncremental();
+      nextState.execution_layer = { ...nextState.execution_layer, daily_content: stateRef.current.execution_layer?.daily_content };
+      setSharedState({ ...stateRef.current });
+      updateAgent(AgentID.DAILY_CONTENT_SCHEDULER, { status: 'completed' });
+
+      // Skip visual concepts and package assembler - not needed for roadmap
+      console.log('✅ Daily content generation complete');
+      console.log('⏭️ Skipping visual concepts and package assembler');
+
+      // Update execution layer with daily content
+      const updatedState = {
+        ...stateRef.current,
+        selected_tone: tone,
+        execution_layer: {
+          ...stateRef.current.execution_layer,
+          daily_content: {
+            week_1_content_calendar: stateRef.current.daily_content_progress?.completed_days || []
+          }
+        }
+      };
+      setSharedState(updatedState);
+
+      // Save strategy to Supabase with selected tone and execution layer
+      if (currentStrategyId) {
+        console.log('💾 Updating strategy with tone and execution layer...');
+        await db.strategies.update(currentStrategyId, {
+          selected_tone: updatedState.selected_tone,
+          execution_layer: updatedState.execution_layer,
+          brand_tone_options: updatedState.brand_tone_options
+        });
+        console.log('✅ Strategy updated with execution data');
+      }
+      
+      // Also save to local storage for backward compatibility
+      const strategyId = saveStrategyToLocal({
+        userInput: updatedState.user_input,
+        finalPlan: updatedState.final_plan,
+        executionLayer: updatedState.execution_layer,
+        selectedTone: updatedState.selected_tone
+      });
+      console.log('💾 Strategy also saved to localStorage with ID:', strategyId);
+      
+      // Go directly to roadmap generation
+      console.log('🎯 Proceeding to 360° roadmap generation...');
+      await generate360Roadmap();
+    } catch (error: any) {
+      console.error("Execution Generation Failed", error);
+      setErrorMessage(error?.message || "An unexpected error occurred during execution generation.");
+      navigateToView('error');
+    }
+  };
+
+  const proceedToStrategy = async () => {
+    navigateToView('processing');
+    const state = { ...stateRef.current };
+    try {
+      const phase2Ids = [AgentID.POSITIONING, AgentID.MESSAGING, AgentID.NARRATIVE, AgentID.CAMPAIGN];
+      for (const id of phase2Ids) {
+        console.log(`🚀 Starting Phase 2 agent: ${id}`);
+        updateAgent(id, { status: 'running' });
+        const res = await runAgent(id, state);
+        state.phase_2_outputs[id.replace('agent_', '').replace(/\d+_/, '')] = res;
+        setSharedState({ ...state });
+        updateAgent(id, { status: 'completed', output: res });
+        console.log(`✅ ${id} completed`);
+        // Tiny gap between sequential calls
+        await sleep(500);
+      }
+      setCurrentPhase('phase2');
+      
+      // Update strategy in Supabase after Phase 2
+      if (currentStrategyId) {
+        console.log('💾 Updating strategy with Phase 2 outputs...');
+        await db.strategies.update(currentStrategyId, {
+          phase_2_outputs: state.phase_2_outputs
+        });
+        console.log('✅ Strategy updated with Phase 2 data');
+      }
+      
+      const renderSuccess = await triggerUIRender(state.phase_2_outputs, "Phase 2 Strategy Checkpoint");
+      if (!renderSuccess) {
+        console.log('Proceeding to checkpoint without rendered HTML');
+      }
+      navigateToView('checkpoint');
+    } catch (error: any) {
+      console.error('❌ Phase 2 agent failed:', error);
+      console.error('Error details:', {
+        message: error.message,
+        stack: error.stack,
+        name: error.name
+      });
+      setErrorMessage(error?.message || "Strategy synthesis failed.");
+      navigateToView('error');
+    }
+  };
+
+  const proceedToTactics = async () => {
+    navigateToView('processing');
+    const state = { ...stateRef.current };
+    try {
+      const phase3Ids = [AgentID.CONTENT, AgentID.COMMUNITY, AgentID.PERFORMANCE];
+      for (const id of phase3Ids) {
+        console.log(`🚀 Starting Phase 3 agent: ${id}`);
+        updateAgent(id, { status: 'running' });
+        const res = await runAgent(id, state);
+        state.phase_3_outputs[id.replace('agent_', '').replace(/\d+_/, '')] = res;
+        setSharedState({ ...state });
+        updateAgent(id, { status: 'completed', output: res });
+        console.log(`✅ ${id} completed`);
+        await sleep(500);
+      }
+      setCurrentPhase('phase3');
+      
+      // Update strategy in Supabase after Phase 3
+      if (currentStrategyId) {
+        console.log('💾 Updating strategy with Phase 3 outputs...');
+        await db.strategies.update(currentStrategyId, {
+          phase_3_outputs: state.phase_3_outputs
+        });
+        console.log('✅ Strategy updated with Phase 3 data');
+      }
+      
+      const renderSuccess = await triggerUIRender(state.phase_3_outputs, "Phase 3 Tactical Plan Checkpoint");
+      if (!renderSuccess) {
+        console.log('Proceeding to checkpoint without rendered HTML');
+      }
+      navigateToView('checkpoint');
+    } catch (error: any) {
+      console.error('❌ Phase 3 agent failed:', error);
+      console.error('Error details:', {
+        message: error.message,
+        stack: error.stack,
+        name: error.name
+      });
+      setErrorMessage(error?.message || "Tactical planning failed.");
+      navigateToView('error');
+    }
+  };
+
+  const proceedToCompilation = async () => {
+    navigateToView('processing');
+    const state = { ...stateRef.current };
+    try {
+      updateAgent('final_compilation', { status: 'running' });
+      const finalPlan = await compileFinalPlan(state);
+      state.final_plan = finalPlan;
+      setSharedState({ ...state });
+      updateAgent('final_compilation', { status: 'completed' });
+      
+      // Update strategy in Supabase with final plan
+      if (currentStrategyId) {
+        console.log('💾 Updating strategy with final plan...');
+        await db.strategies.update(currentStrategyId, {
+          final_plan: finalPlan
+        });
+        console.log('✅ Strategy updated with final plan');
+      }
+
+      updateAgent(AgentID.BRAND_TONE_CURATOR, { status: 'running' });
+      const toneOptions = await runAgent(AgentID.BRAND_TONE_CURATOR, state);
+      state.brand_tone_options = toneOptions;
+      setSharedState({ ...state });
+      updateAgent(AgentID.BRAND_TONE_CURATOR, { status: 'completed' });
+      
+      setCurrentPhase('execution');
+      const renderSuccess = await triggerUIRender(toneOptions, "Brand Tone Selection Grid");
+      if (!renderSuccess) {
+        console.log('Proceeding to tone selection without rendered HTML');
+      }
+      navigateToView('tone_selection');
+    } catch (error: any) { 
+      console.error(error); 
+      setErrorMessage(error?.message || "Plan compilation failed.");
+      navigateToView('error');
+    }
+  };
+
+  // Generate 360° Content Roadmap
+  const generate360Roadmap = async () => {
+    try {
+      console.log('🎯 Generating 360° content strategy roadmap...');
+      
+      const roadmap = await runAgent('CONTENT_360_ROADMAP', stateRef.current);
+      
+      console.log('✓ Roadmap generated successfully');
+      console.log('Roadmap data:', roadmap);
+      
+      setSharedState(prev => ({
+        ...prev,
+        content_360_roadmap: roadmap
+      }));
+      
+      // Save roadmap to Supabase and mark strategy as completed
+      if (currentStrategyId && selectedBrandId) {
+        console.log('💾 Saving 360° roadmap and marking strategy as completed...');
+        await db.strategies.update(currentStrategyId, {
+          content_360_roadmap: roadmap,
+          status: 'completed',
+          completed_at: new Date().toISOString()
+        });
+        console.log('✅ Strategy completed and saved to Supabase!');
+        
+        // Pre-create calendar placeholder entries
+        console.log('🗓️ Pre-creating calendar placeholders in Supabase...');
+        await preCreateCalendarPlaceholders(currentStrategyId, selectedBrandId, roadmap);
+        console.log('✅ Calendar placeholders created!');
+      }
+      
+      // CRITICAL: Set view to roadmap_360
+      navigateToView('roadmap_360');
+      
+      console.log('✓ View set to roadmap_360');
+      
+    } catch (error) {
+      console.error('❌ Error generating roadmap:', error);
+      navigateToView('error');
+      setErrorMessage('Failed to generate content roadmap. Please try again.');
+    }
+  };
+
+  // Pre-create calendar placeholder entries in Supabase
+  const preCreateCalendarPlaceholders = async (strategyId: string, brandId: string, roadmap: any): Promise<number> => {
+    try {
+      const placeholders: any[] = [];
+      
+      // Instagram - 28 days
+      const instagramChannel = roadmap.social_media?.find((ch: any) => 
+        ch.channel_name.toLowerCase().includes('instagram')
+      );
+      if (instagramChannel) {
+        for (let day = 0; day < 28; day++) {
+          const suggestion = instagramChannel.content_suggestions?.[day % (instagramChannel.content_suggestions?.length || 1)];
+          placeholders.push({
+            brand_id: brandId,
+            strategy_id: strategyId,
+            channel_id: `instagram_day_${day + 1}`,
+            channel_type: 'Instagram',
+            channel_name: 'Instagram',
+            channel_data: { day: day + 1, week: Math.floor(day / 7) + 1, suggestion },
+            content: null,
+            status: 'generated',
+            metadata: { pre_created: true, topic: suggestion?.topic }
+          });
+        }
+      }
+      
+      // Insert placeholders in batches to avoid too large requests
+      if (placeholders.length > 0) {
+        console.log(`📄 Inserting ${placeholders.length} placeholders...`);
+        const { data, error } = await supabase
+          .from('generated_content')
+          .insert(placeholders)
+          .select();
+        
+        if (error) {
+          console.error('❌ Failed to create placeholders:', error);
+          return 0;
+        }
+        return data?.length || 0;
+      }
+      
+      return 0;
+    } catch (error) {
+      console.error('❌ Error in preCreateCalendarPlaceholders:', error);
+      return 0;
+    }
+  };
+
+  // Generate content for a specific channel
+  const generateChannelContent = async (channelId: string, channelType: string, channelData: any) => {
+    console.log('🚀 Starting content generation for:', channelType);
+    console.log('Channel data:', channelData);
+
+    try {
+      // Import the platform-specific generators
+      const {
+        generateInstagramContent,
+        generateLinkedInContent,
+        generateTwitterContent,
+        generateYouTubeContent,
+        generateBlogContent,
+        generateEmailContent
+      } = await import('./services/geminiService');
+
+      // Get strategy context
+      const strategy = {
+        positioning: stateRef.current.final_plan?.positioning,
+        messaging: stateRef.current.final_plan?.messaging,
+        audience: stateRef.current.final_plan?.target_audience,
+        pain_points: stateRef.current.final_plan?.pain_points,
+        unique_value: stateRef.current.final_plan?.unique_value_proposition,
+        market_analysis: stateRef.current.phase_1_outputs,
+        differentiation: stateRef.current.phase_2_outputs,
+        expertise: stateRef.current.phase_3_outputs
+      };
+
+      const selectedTone = stateRef.current.selected_tone;
+      const suggestion = channelData.content_suggestions?.[0] || channelData;
+
+      let generatedContent;
+
+      // Route to appropriate generator based on channel
+      const channelLower = channelType.toLowerCase();
+
+      if (channelLower.includes('instagram')) {
+        console.log('📷 Generating Instagram content...');
+        generatedContent = await generateInstagramContent(strategy, selectedTone, suggestion);
+      }
+      else if (channelLower.includes('linkedin')) {
+        console.log('💼 Generating LinkedIn content...');
+        generatedContent = await generateLinkedInContent(strategy, selectedTone, suggestion);
+      }
+      else if (channelLower.includes('twitter') || channelLower.includes('x')) {
+        console.log('🐦 Generating Twitter content...');
+        // Determine if it should be a thread or single tweet
+        const contentType = suggestion?.type?.toLowerCase().includes('thread') ? 'thread' : 'tweet';
+        generatedContent = await generateTwitterContent(strategy, selectedTone, suggestion, contentType);
+      }
+      else if (channelLower.includes('youtube')) {
+        console.log('▶️ Generating YouTube content...');
+        // Determine if it's a short or long video
+        const videoType = suggestion?.type?.toLowerCase().includes('short') ? 'short' : 'long';
+        generatedContent = await generateYouTubeContent(strategy, selectedTone, suggestion, videoType);
+      }
+      else if (channelLower.includes('blog')) {
+        console.log('📝 Generating Blog content...');
+        generatedContent = await generateBlogContent(strategy, selectedTone, suggestion);
+      }
+      else if (channelLower.includes('email')) {
+        console.log('📧 Generating Email content...');
+        const emailType = suggestion?.type?.toLowerCase().includes('campaign') ? 'campaign' : 'newsletter';
+        generatedContent = await generateEmailContent(strategy, selectedTone, suggestion, emailType);
+      }
+      else {
+        throw new Error(`Unknown channel type: ${channelType}`);
+      }
+
+      console.log('✅ Content generated successfully:', generatedContent);
+
+      // Save to generated_content in state
+      const channelKey = channelData.channel_name.toLowerCase().replace(/\s+/g, '_').replace(/\//g, '_');
+      setSharedState(prev => ({
+        ...prev,
+        generated_content: {
+          ...prev.generated_content,
+          [channelKey]: {
+            channel_id: channelId,
+            channel_type: channelType,
+            channel_data: channelData,
+            content: generatedContent,
+            generated_at: new Date().toISOString(),
+            status: 'completed'
+          }
+        }
+      }));
+      
+      // Save to Supabase generated_content table
+      if (currentStrategyId && selectedBrandId) {
+        console.log('💾 Saving generated content to Supabase...');
+        try {
+          await db.content.create({
+            brand_id: selectedBrandId,
+            strategy_id: currentStrategyId,
+            channel_id: channelId,
+            channel_type: suggestion?.type || 'General',
+            channel_name: channelType,
+            channel_data: channelData,
+            content: generatedContent,
+            status: 'generated',
+            // created_by: ANONYMOUS_USER_ID,  // Commented out - let it be NULL
+            metadata: {
+              suggestion: suggestion
+            }
+          });
+          console.log('✅ Content saved to Supabase database');
+          
+          // Trigger calendar refresh by dispatching custom event
+          window.dispatchEvent(new CustomEvent('contentGenerated', { detail: { channelId } }));
+          
+        } catch (dbError) {
+          console.error('⚠️ Failed to save to database (content still in memory):', dbError);
+        }
+      }
+
+      // Show success message with preview
+      alert(`✅ ${channelType} content generated successfully!
+
+Preview:
+${JSON.stringify(generatedContent, null, 2).substring(0, 500)}...
+
+Full content is now available in the dashboard.`);
+
+    } catch (error) {
+      console.error('❌ Error generating channel content:', error);
+      alert(`Failed to generate ${channelType} content. Please try again.\n\nError: ${error}`);
+    }
+  };
+
+  // Setup Global Callback Listeners once
+  useEffect(() => {
+    (window as any).onSelectTone = (toneId: string) => {
+      const options = stateRef.current.brand_tone_options?.brand_tone_options || stateRef.current.brand_tone_options;
+      const selected = Array.isArray(options) ? options.find((t: any) => t.tone_id === toneId || t.name === toneId) : null;
+      if (selected) {
+        selectToneAndGenerate(selected);
+      } else {
+        console.warn("Tone not found:", toneId, options);
+      }
+    };
+    (window as any).onCheckpointContinue = () => {
+      if (Object.keys(stateRef.current.phase_3_outputs).length > 0) proceedToCompilation();
+      else if (Object.keys(stateRef.current.phase_2_outputs).length > 0) proceedToTactics();
+      else if (Object.keys(stateRef.current.phase_1_outputs).length > 0) proceedToStrategy();
+    };
+    (window as any).onCheckpointAdjust = () => setView('input');
+    (window as any).onCheckpointRestart = () => window.location.reload();
+    (window as any).onApproveDownload = async () => {
+      console.log('✅ onApproveDownload triggered - proceeding to roadmap...');
+      
+      // Save strategy first if not already saved
+      if (!localStorage.getItem('marketmind_latest_strategy')) {
+        const strategyId = saveStrategyToLocal({
+          userInput: stateRef.current.user_input,
+          finalPlan: stateRef.current.final_plan,
+          executionLayer: stateRef.current.execution_layer,
+          selectedTone: stateRef.current.selected_tone
+        });
+        console.log('💾 Strategy saved with ID:', strategyId);
+      }
+      
+      await generate360Roadmap();
+    };
+    (window as any).onChangeTone = () => {
+      console.log('⚠️ onChangeTone triggered - user wants to change tone');
+      navigateToView('tone_selection');
+    };
+
+    return () => {
+      delete (window as any).onSelectTone;
+      delete (window as any).onCheckpointContinue;
+      delete (window as any).onCheckpointAdjust;
+      delete (window as any).onCheckpointRestart;
+      delete (window as any).onApproveDownload;
+      delete (window as any).onChangeTone;
+    };
+  }, []);
+
+  // Debug: Track view and roadmap state changes
+  useEffect(() => {
+    console.log('📍 Current view:', view);
+    console.log('📊 Has roadmap:', !!sharedState.content_360_roadmap);
+    if (sharedState.content_360_roadmap) {
+      console.log('Roadmap sections:', Object.keys(sharedState.content_360_roadmap));
+    }
+    
+    // Alert if we're looping back to tone_selection unexpectedly
+    if (view === 'tone_selection' && sharedState.execution_layer?.daily_content) {
+      console.warn('⚠️ WARNING: Looped back to tone_selection after execution completed!');
+      console.warn('This should not happen. Check for auto-triggered callbacks.');
+    }
+  }, [view, sharedState.content_360_roadmap]);
+
+  const generateDailyContentIncremental = async () => {
+    const totalDays = 7;
+    const completedDays: any[] = [];
+    
+    setSharedState(prev => ({
+      ...prev,
+      daily_content_progress: {
+        current_day: 1,
+        completed_days: [],
+        is_generating: true
+      }
+    }));
+    
+    setView('generatingDaily');
+    
+    for (let day = 1; day <= totalDays; day++) {
+      setSharedState(prev => ({
+        ...prev,
+        daily_content_progress: {
+          current_day: day,
+          completed_days: completedDays,
+          is_generating: true
+        }
+      }));
+      
+      try {
+        const dayContent = await runAgent('SINGLE_DAY_CONTENT', {
+          ...sharedState,
+          day_number: day,
+          previous_days: completedDays,
+          selected_tone: sharedState.selected_tone,
+          final_plan: sharedState.final_plan
+        });
+        
+        completedDays.push(dayContent);
+        
+        setSharedState(prev => ({
+          ...prev,
+          daily_content_progress: {
+            current_day: day,
+            completed_days: [...completedDays],
+            is_generating: true
+          }
+        }));
+        
+        await new Promise(resolve => setTimeout(resolve, 1500));
+        
+      } catch (error) {
+        console.error(`Error generating day ${day}:`, error);
+        navigateToView('error');
+        setErrorMessage(`Failed to generate Day ${day} content. Please try again.`);
+        return null;
+      }
+    }
+    
+    setSharedState(prev => ({
+      ...prev,
+      execution_layer: {
+        ...prev.execution_layer,
+        daily_content: {
+          week_1_content_calendar: completedDays
+        }
+      },
+      daily_content_progress: {
+        current_day: totalDays,
+        completed_days: completedDays,
+        is_generating: false
+      }
+    }));
+    
+    console.log('All 7 days generated! Waiting 5 seconds before continuing...');
+    await new Promise(resolve => setTimeout(resolve, 5000));
+    
+    return completedDays;
+  };
+
+  const loadExistingCampaign = async (campaignId: string) => {
+    try {
+      console.log('📂 Loading existing campaign:', campaignId);
+      
+      // Load campaign from database
+      const campaign = await db.strategies.getById(campaignId);
+      
+      if (!campaign) {
+        console.error('❌ Campaign not found:', campaignId);
+        alert('Campaign not found');
+        return;
+      }
+      
+      console.log('✅ Campaign loaded:', campaign.strategy_name);
+      console.log('📊 Campaign status:', campaign.status);
+      console.log('🗓️ Has roadmap?', !!campaign.content_360_roadmap);
+      console.log('📋 Has final_plan?', !!campaign.final_plan);
+      console.log('📊 Phase outputs:', {
+        phase_1: Object.keys(campaign.phase_1_outputs || {}).length,
+        phase_2: Object.keys(campaign.phase_2_outputs || {}).length,
+        phase_3: Object.keys(campaign.phase_3_outputs || {}).length
+      });
+      console.log('📊 Phase 1 keys:', Object.keys(campaign.phase_1_outputs || {}));
+      console.log('📊 Phase 2 keys:', Object.keys(campaign.phase_2_outputs || {}));
+      console.log('📊 Phase 3 keys:', Object.keys(campaign.phase_3_outputs || {}));
+      
+      // Restore state from campaign
+      const loadedState: SharedState = {
+        user_input: campaign.user_input,
+        product_snapshot: null,
+        phase_1_outputs: campaign.phase_1_outputs || {},
+        phase_2_outputs: campaign.phase_2_outputs || {},
+        phase_3_outputs: campaign.phase_3_outputs || {},
+        final_plan: campaign.final_plan,
+        brand_tone_options: campaign.brand_tone_options,
+        selected_tone: campaign.selected_tone,
+        execution_layer: campaign.execution_layer,
+        daily_content_progress: campaign.daily_content_progress,
+        content_360_roadmap: campaign.content_360_roadmap,
+        generated_content: {}
+      };
+      
+      setSharedState(loadedState);
+      stateRef.current = loadedState;
+      
+      // Check if campaign has generated content in Supabase
+      let hasGeneratedContent = false;
+      try {
+        const content = await db.content.getByStrategy(campaignId);
+        hasGeneratedContent = content && content.length > 0;
+        console.log('📊 Has generated content in DB?', hasGeneratedContent, `(${content.length} items)`);
+        
+        // If no roadmap but has content, create a minimal roadmap structure
+        if (hasGeneratedContent && !campaign.content_360_roadmap) {
+          console.log('🛠️ Creating minimal roadmap from existing content...');
+          const minimalRoadmap = {
+            social_media: [
+              { channel_name: 'Instagram', content_suggestions: [] },
+              { channel_name: 'LinkedIn', content_suggestions: [] },
+              { channel_name: 'Twitter', content_suggestions: [] },
+              { channel_name: 'YouTube', content_suggestions: [] }
+            ],
+            owned_media: [
+              { channel_name: 'Blog', content_suggestions: [] },
+              { channel_name: 'Email Marketing', content_suggestions: [] }
+            ],
+            paid_media: [],
+            lifecycle: [],
+            earned_media: [],
+            measurement: { channel_name: 'Analytics', content_suggestions: [] }
+          };
+          loadedState.content_360_roadmap = minimalRoadmap as any;
+          console.log('✅ Minimal roadmap created');
+        }
+      } catch (err) {
+        console.log('⚠️ Could not check for generated content:', err);
+      }
+      
+      // Navigate to appropriate view based on campaign status and data
+      // Priority 1: If has roadmap OR has generated content -> Go to calendar
+      if (campaign.status === 'completed' || campaign.content_360_roadmap || hasGeneratedContent) {
+        console.log('🎯 ✅ Campaign has roadmap/content - Going to MASTER CALENDAR');
+        navigateToView('master_calendar');
+      } else if (campaign.final_plan) {
+        console.log('📋 Campaign has final plan, showing checkpoint');
+        navigateToView('checkpoint');
+      } else if (campaign.phase_3_outputs && Object.keys(campaign.phase_3_outputs).length > 0) {
+        console.log('📊 Phase 3 completed, showing tactics checkpoint');
+        navigateToView('checkpoint');
+      } else if (campaign.phase_2_outputs && Object.keys(campaign.phase_2_outputs).length > 0) {
+        console.log('📊 Phase 2 completed, showing strategy checkpoint');
+        navigateToView('checkpoint');
+      } else if (campaign.phase_1_outputs && Object.keys(campaign.phase_1_outputs).length > 0) {
+        console.log('📊 Phase 1 completed, showing research checkpoint');
+        navigateToView('checkpoint');
+      } else {
+        console.log('📝 Campaign in progress, showing processing');
+        navigateToView('processing');
+      }
+    } catch (error) {
+      console.error('❌ Failed to load campaign:', error);
+      alert('Failed to load campaign: ' + error);
+    }
+  };
+
+  const startOrchestration = async (input: UserInput) => {
+    console.log('[TERMINAL] 🚀 Starting orchestration for:', input.brand_name || input.product?.name);
+    
+    // Store input data for potential retry
+    setLastInputData(input);
+    
+    navigateToView('processing');
+    const state: SharedState = {
+      user_input: input,
+      product_snapshot: null,
+      phase_1_outputs: {},
+      phase_2_outputs: {},
+      phase_3_outputs: {},
+      final_plan: null
+    };
+    setSharedState(state);
+
+    try {
+      // Create strategy in Supabase if brand is selected
+      if (selectedBrandId) {
+        console.log('💾 Creating strategy in Supabase for brand:', selectedBrandName);
+        
+        const campaignName = input.campaign_name || input.product?.name || selectedBrandName || 'New Campaign';
+        
+        const newStrategy = await db.strategies.create({
+          brand_id: selectedBrandId,
+          strategy_name: campaignName,
+          status: 'in_progress',
+          user_input: input,
+          phase_1_outputs: {},
+          phase_2_outputs: {},
+          phase_3_outputs: {}
+          // created_by: ANONYMOUS_USER_ID  // Commented out - let it be NULL
+        });
+        
+        setCurrentStrategyId(newStrategy.id);
+        console.log('✅ Strategy created with ID:', newStrategy.id, 'Name:', campaignName);
+      }
+      
+      // STEP 1: Scrape website if URL provided
+      console.log('🌍 ============================================');
+      console.log('🌍 STEP 1: WEBSITE SCRAPING');
+      console.log('🌍 ============================================');
+      
+      let scrapedData = null;
+      let websiteWarning = null;
+      
+      if (input.product?.url && input.product.url.trim() !== '') {
+        console.log('🌐 Website URL provided:', input.product.url);
+        console.log('🔍 Starting website scraping...');
+        
+        updateAgent(AgentID.ORCHESTRATOR, { status: 'running', output: 'Scraping website for product information...' });
+        
+        try {
+          scrapedData = await scrapeWebsite(input.product.url);
+          
+          if (scrapedData.success) {
+            console.log('✅ Website scraped successfully!');
+            console.log('📊 Extracted data:');
+            console.log('  - Product features:', scrapedData.extracted_info.product_features.length);
+            console.log('  - Value propositions:', scrapedData.extracted_info.value_propositions.length);
+            console.log('  - USPs:', scrapedData.extracted_info.unique_selling_points.length);
+            console.log('  - Target audience hints:', scrapedData.extracted_info.target_audience_hints.length);
+            
+            // Show success message in UI
+            updateAgent(AgentID.ORCHESTRATOR, { 
+              status: 'running', 
+              output: '✅ Website scraped successfully! Enhanced context available.' 
+            });
+          } else {
+            console.warn('⚠️ Website scraping failed:', scrapedData.error);
+            websiteWarning = scrapedData.warning || 'Website could not be scraped';
+            
+            // Show warning in UI
+            updateAgent(AgentID.ORCHESTRATOR, { 
+              status: 'running', 
+              output: `⚠️ ${websiteWarning}. Proceeding with manual input...` 
+            });
+          }
+        } catch (error) {
+          console.error('❌ Website scraping error:', error);
+          websiteWarning = 'Website scraping encountered an error';
+          
+          updateAgent(AgentID.ORCHESTRATOR, { 
+            status: 'running', 
+            output: '⚠️ Website scraping failed. Proceeding with manual input...' 
+          });
+        }
+        
+        // Small delay to show scraping status
+        await sleep(1000);
+      } else {
+        console.log('⚠️ No website URL provided');
+        websiteWarning = 'No website URL provided';
+        updateAgent(AgentID.ORCHESTRATOR, { 
+          status: 'running', 
+          output: '⚠️ No website URL provided. Using manual input only...' 
+        });
+        await sleep(1000);
+      }
+      
+      // STEP 2: Run Orchestrator with enhanced context
+      console.log('🚀 ============================================');
+      console.log('🚀 STEP 2: ORCHESTRATOR AGENT');
+      console.log('🚀 ============================================');
+      console.log('🚀 Starting Orchestrator with enhanced context...');
+      
+      updateAgent(AgentID.ORCHESTRATOR, { status: 'running', output: 'Analyzing product and creating snapshot...' });
+      
+      // Create enhanced input for orchestrator
+      const enhancedInput = {
+        ...input,
+        scraped_website_context: scrapedData ? formatScrapedDataForAI(scrapedData) : null,
+        website_scraping_status: scrapedData?.success ? 'success' : 'failed',
+        website_warning: websiteWarning
+      };
+      
+      // Update state with enhanced input
+      state.user_input = enhancedInput;
+      
+      const snapshot: ProductSnapshot = await runAgent(AgentID.ORCHESTRATOR, state);
+      
+      // Attach scraped data to snapshot for use by other agents
+      if (scrapedData) {
+        snapshot.website_scraped_data = scrapedData;
+      }
+      
+      state.product_snapshot = snapshot;
+      setSharedState({ ...state });
+      updateAgent(AgentID.ORCHESTRATOR, { status: 'completed', output: snapshot });
+      console.log('✅ Orchestrator completed with', scrapedData?.success ? 'enhanced website context' : 'manual input only');
+
+      const phase1Ids = [AgentID.MARKET_INTEL, AgentID.COMPETITOR_ANALYSIS, AgentID.AUDIENCE_DISCOVERY, AgentID.CHANNEL_INTEL, AgentID.TREND_DETECTION];
+      
+      // Start them with a 2-second stagger to avoid RPM limits
+      const p1Promises = phase1Ids.map(async (id, index) => {
+        await sleep(index * 2000); // 0s, 2s, 4s, 6s, 8s stagger
+        console.log(`🚀 Starting Phase 1 agent: ${id}`);
+        updateAgent(id, { status: 'running' });
+        try {
+          const res = await runAgent(id, state);
+          updateAgent(id, { status: 'completed', output: res });
+          console.log(`✅ ${id} completed`);
+          return { id, res };
+        } catch (e: any) {
+          console.error(`❌ ${id} failed:`, e);
+          console.error('Error details:', {
+            message: e.message,
+            stack: e.stack,
+            name: e.name
+          });
+          updateAgent(id, { status: 'error', error: e.message });
+          return { id, res: null };
+        }
+      });
+
+      const p1Results = await Promise.all(p1Promises);
+
+      p1Results.forEach(({ id, res }) => {
+        state.phase_1_outputs[id.replace('agent_', '').replace(/\d+_/, '')] = res;
+      });
+      setSharedState({ ...state });
+      setCurrentPhase('phase1');
+      
+      // Update strategy in Supabase after Phase 1
+      if (currentStrategyId) {
+        console.log('💾 Updating strategy with Phase 1 outputs...');
+        await db.strategies.update(currentStrategyId, {
+          phase_1_outputs: state.phase_1_outputs
+        });
+        console.log('✅ Strategy updated with Phase 1 data');
+      }
+      
+      const renderSuccess = await triggerUIRender(state.phase_1_outputs, "Phase 1 Research Summary Checkpoint");
+      if (!renderSuccess) {
+        console.log('Proceeding to checkpoint without rendered HTML');
+      }
+      navigateToView('checkpoint');
+
+    } catch (error: any) {
+      console.error('❌ Agent failed:', error);
+      console.error('Error details:', {
+        message: error.message,
+        stack: error.stack,
+        name: error.name
+      });
+      setErrorMessage(error?.message || "Market research orchestration failed.");
+      navigateToView('error');
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-50 pb-12">
+      <nav className="bg-white border-b border-slate-200 px-8 py-4 sticky top-0 z-[100] shadow-sm">
+        <div className="max-w-7xl mx-auto flex items-center justify-between">
+          <div className="flex items-center space-x-3">
+            <div className="bg-indigo-600 w-10 h-10 rounded-xl flex items-center justify-center text-white shadow-lg shadow-indigo-200">
+              <i className="fas fa-brain"></i>
+            </div>
+            <h1 className="text-xl font-black text-slate-900 tracking-tight uppercase">MarketMind <span className="text-indigo-600">Pro V2.1</span></h1>
+          </div>
+          {(view === 'roadmap_360' || view === 'master_calendar' || view === 'error') && (
+            <button onClick={() => window.location.reload()} className="text-indigo-600 font-bold text-sm bg-indigo-50 px-4 py-2 rounded-lg hover:bg-indigo-100 transition">
+              New Analysis
+            </button>
+          )}
+          {(view === 'input' || view === 'processing' || view === 'checkpoint') && selectedBrandName && (
+            <button 
+              onClick={() => {
+                setView('brand_dashboard');
+              }} 
+              className="text-indigo-600 font-bold text-sm bg-indigo-50 px-4 py-2 rounded-lg hover:bg-indigo-100 transition"
+            >
+              ← Back to {selectedBrandName}
+            </button>
+          )}
+        </div>
+      </nav>
+
+      <main className="px-6 py-12">
+        {view === 'brand_selection' && (
+          <BrandSelection
+            onSelectBrand={(brandId, brandName) => {
+              console.log('🎯 Selected brand:', brandName);
+              setSelectedBrandId(brandId);
+              setSelectedBrandName(brandName);
+              navigateToView('brand_dashboard');
+            }}
+            onCreateNew={async () => {
+              console.log('➕ Creating new brand');
+              
+              // Prompt user for brand name
+              const brandName = prompt('Enter your brand name:');
+              if (!brandName || brandName.trim() === '') {
+                console.log('❌ Brand creation cancelled - no name provided');
+                return;
+              }
+              
+              try {
+                console.log('💾 Creating brand in Supabase:', brandName);
+                
+                // Create brand in Supabase (without owner_id since it's nullable)
+                const newBrand = await db.brands.create({
+                  brand_name: brandName.trim(),
+                  brand_slug: brandName.trim().toLowerCase().replace(/\s+/g, '-'),
+                  // owner_id: ANONYMOUS_USER_ID,  // Commented out - let it be NULL
+                  settings: {}
+                });
+                
+                console.log('✅ Brand created:', newBrand.id);
+                
+                // Set as selected brand
+                setSelectedBrandId(newBrand.id);
+                setSelectedBrandName(newBrand.brand_name);
+                
+                // Go to input form
+                navigateToView('input');
+              } catch (error: any) {
+                console.error('❌ Failed to create brand:', error);
+                alert(`Failed to create brand: ${error.message}`);
+              }
+            }}
+          />
+        )}
+
+        {view === 'brand_dashboard' && selectedBrandId && (
+          <CampaignDashboard
+            brandId={selectedBrandId}
+            brandName={selectedBrandName}
+            onCreateCampaign={() => {
+              console.log('➕ Creating new campaign for:', selectedBrandName);
+              // Brand is already selected, go to input form to create new campaign
+              navigateToView('input');
+            }}
+            onSelectCampaign={(campaignId) => {
+              console.log('👁️ Selecting campaign:', campaignId);
+              setCurrentStrategyId(campaignId);
+              // Load campaign and go to roadmap view
+              loadExistingCampaign(campaignId);
+            }}
+            onBack={() => {
+              console.log('← Back to brand selection');
+              setSelectedBrandId(null);
+              setSelectedBrandName('');
+              navigateToView('brand_selection');
+            }}
+          />
+        )}
+
+        {view === 'input' && (
+          <div className="space-y-12">
+            <div className="text-center max-w-2xl mx-auto space-y-4">
+              <h2 className="text-5xl font-black text-slate-900 leading-tight uppercase tracking-tighter">Smart Strategy <br/> Start Here.</h2>
+              <p className="text-lg text-slate-500">Enhanced Intake (15+ signals) + UI Renderer Layer for beautiful strategic control.</p>
+            </div>
+            <InputForm onSubmit={startOrchestration} isLoading={false} />
+          </div>
+        )}
+
+        {view === 'processing' && (
+          <div>
+            {/* Fixed Floating Start Button */}
+            <div style={{
+              position: 'fixed',
+              top: '150px',
+              left: '50%',
+              transform: 'translateX(-50%)',
+              zIndex: 9999,
+              background: 'white',
+              padding: '20px',
+              borderRadius: '12px',
+              boxShadow: '0 4px 20px rgba(0,0,0,0.3)'
+            }}>
+              <button
+                onClick={async () => {
+                  console.log('[TERMINAL] 🚀 START PROCESSING NOW button clicked!');
+                  if (lastInputData) {
+                    console.log('[TERMINAL] 📋 Using saved data:', lastInputData.brand_name);
+                    await startOrchestration(lastInputData);
+                  } else {
+                    console.error('[TERMINAL] ❌ No saved data - redirecting to form');
+                    alert('Please fill in the form first.');
+                    navigateToView('input');
+                  }
+                }}
+                style={{
+                  padding: '16px 32px',
+                  background: '#4F46E5',
+                  color: 'white',
+                  border: 'none',
+                  borderRadius: '8px',
+                  fontSize: '18px',
+                  fontWeight: 'bold',
+                  cursor: 'pointer'
+                }}
+              >
+                🚀 START PROCESSING NOW
+              </button>
+            </div>
+            
+            <div className="space-y-8">
+              <div className="text-center space-y-2">
+                <h2 className="text-3xl font-bold text-slate-900">Agent Brain Active</h2>
+                <p className="text-slate-500">Collaborating across specialized agents.</p>
+              </div>
+              <ProgressTracker 
+                agents={agents} 
+                onRetry={() => {
+                  console.log('[TERMINAL] 🔄 Restart button clicked - Restarting orchestration...');
+                  // Reset agents to pending state
+                  setAgents(agents.map(agent => ({ ...agent, status: 'pending' })));
+                  // Restart orchestration with last input data
+                  if (lastInputData) {
+                    console.log('[TERMINAL] 📋 Reusing input data:', lastInputData.brand_name);
+                    startOrchestration(lastInputData);
+                  } else {
+                    console.error('[TERMINAL] ❌ No input data available for restart');
+                    alert('Please go back and fill in the form again.');
+                    navigateToView('input');
+                  }
+                }}
+              />
+            </div>
+          </div>
+        )}
+
+        {view === 'execution_generation' && (
+          <div className="space-y-8">
+            <div className="text-center space-y-2">
+              <h2 className="text-3xl font-bold text-slate-900">Generating Content Pack</h2>
+              <p className="text-slate-500">Collaborating across specialized agents.</p>
+            </div>
+            <ProgressTracker 
+              agents={agents} 
+              onRetry={() => {
+                console.log('[TERMINAL] 🔄 Restart button clicked - Restarting orchestration...');
+                setAgents(agents.map(agent => ({ ...agent, status: 'pending' })));
+                if (lastInputData) {
+                  console.log('[TERMINAL] 📋 Reusing input data:', lastInputData.brand_name);
+                  startOrchestration(lastInputData);
+                } else {
+                  console.error('[TERMINAL] ❌ No input data available for restart');
+                  alert('Please go back and fill in the form again.');
+                  navigateToView('input');
+                }
+              }}
+            />
+          </div>
+        )}
+
+        {view === 'generatingDaily' && sharedState.daily_content_progress && (
+          <DailyContentProgress
+            currentDay={sharedState.daily_content_progress.current_day}
+            totalDays={7}
+            completedDays={sharedState.daily_content_progress.completed_days}
+          />
+        )}
+
+        {view === 'checkpoint' && (
+          <div style={{ maxWidth: '900px', margin: '0 auto', padding: '40px 20px' }}>
+            {!sharedState.rendered_html && (
+              <div style={{ 
+                backgroundColor: '#FEF3C7', 
+                border: '2px solid #F59E0B',
+                borderRadius: '12px',
+                padding: '20px',
+                marginBottom: '20px',
+                textAlign: 'center'
+              }}>
+                <p style={{ color: '#78350F', marginBottom: '10px' }}>
+                  Having trouble seeing the formatted view? Your data is safe.
+                </p>
+                <button
+                  onClick={async () => {
+                    navigateToView('processing');
+                    await triggerUIRender(
+                      currentPhase === 'phase1' ? sharedState.phase_1_outputs :
+                      currentPhase === 'phase2' ? sharedState.phase_2_outputs :
+                      sharedState.phase_3_outputs,
+                      `Retry ${currentPhase} Render`
+                    );
+                    navigateToView('checkpoint');
+                  }}
+                  style={{
+                    backgroundColor: '#3B82F6',
+                    color: 'white',
+                    padding: '10px 24px',
+                    border: 'none',
+                    borderRadius: '6px',
+                    cursor: 'pointer',
+                    fontSize: '14px',
+                    fontWeight: '600'
+                  }}
+                >
+                  🔄 Retry Rendering
+                </button>
+              </div>
+            )}
+            {sharedState.rendered_html && (
+              <button
+                onClick={() => exportToPDF(sharedState.rendered_html || '', getPhaseFilename(currentPhase))}
+                style={{
+                  backgroundColor: '#DC2626',
+                  color: 'white',
+                  padding: '12px 24px',
+                  border: 'none',
+                  borderRadius: '8px',
+                  fontSize: '16px',
+                  fontWeight: '600',
+                  cursor: 'pointer',
+                  marginBottom: '20px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px'
+                }}
+              >
+                📄 Download Phase Summary as PDF
+              </button>
+            )}
+            {sharedState.rendered_html && (
+              <div 
+                style={{ 
+                  backgroundColor: 'white', 
+                  padding: '40px', 
+                  borderRadius: '12px', 
+                  boxShadow: '0 4px 6px rgba(0,0,0,0.1)' 
+                }}
+                dangerouslySetInnerHTML={{ __html: sharedState.rendered_html || '' }} 
+              />
+            )}
+          </div>
+        )}
+
+        {(view === 'tone_selection') && sharedState.rendered_html && (
+          <div className="max-w-6xl mx-auto bg-white rounded-3xl shadow-2xl overflow-hidden border border-slate-100 animate-in fade-in duration-500" 
+               dangerouslySetInnerHTML={{ __html: sharedState.rendered_html }} />
+        )}
+
+        {view === 'content_preview' && (
+          <div style={{ maxWidth: '900px', margin: '0 auto', padding: '40px 20px' }}>
+            {!sharedState.rendered_html && (
+              <div style={{ 
+                backgroundColor: '#FEF3C7', 
+                border: '2px solid #F59E0B',
+                borderRadius: '12px',
+                padding: '20px',
+                marginBottom: '20px',
+                textAlign: 'center'
+              }}>
+                <p style={{ color: '#78350F', marginBottom: '10px' }}>
+                  Having trouble seeing the formatted view? Your data is safe.
+                </p>
+                <button
+                  onClick={async () => {
+                    navigateToView('processing');
+                    await triggerUIRender(sharedState.execution_layer?.final_package, 'Retry Execution Package Render');
+                    setView('content_preview');
+                  }}
+                  style={{
+                    backgroundColor: '#3B82F6',
+                    color: 'white',
+                    padding: '10px 24px',
+                    border: 'none',
+                    borderRadius: '6px',
+                    cursor: 'pointer',
+                    fontSize: '14px',
+                    fontWeight: '600'
+                  }}
+                >
+                  🔄 Retry Rendering
+                </button>
+              </div>
+            )}
+            
+            {/* 360 Roadmap Button */}
+            <button
+              onClick={async () => {
+                console.log('Proceeding to 360° roadmap...');
+                await generate360Roadmap();
+              }}
+              style={{
+                backgroundColor: '#8B5CF6',
+                color: 'white',
+                padding: '16px 32px',
+                border: 'none',
+                borderRadius: '8px',
+                fontSize: '16px',
+                fontWeight: '600',
+                cursor: 'pointer',
+                marginBottom: '20px',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '10px',
+                boxShadow: '0 4px 12px rgba(139, 92, 246, 0.3)',
+                width: '100%',
+                justifyContent: 'center'
+              }}
+            >
+              🎯 Continue to 360° Content Strategy Roadmap →
+            </button>
+            
+            {sharedState.rendered_html && (
+              <button
+                onClick={() => exportToPDF(sharedState.rendered_html || '', getPhaseFilename(currentPhase))}
+                style={{
+                  backgroundColor: '#DC2626',
+                  color: 'white',
+                  padding: '12px 24px',
+                  border: 'none',
+                  borderRadius: '8px',
+                  fontSize: '16px',
+                  fontWeight: '600',
+                  cursor: 'pointer',
+                  marginBottom: '20px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px'
+                }}
+              >
+                📄 Download Execution Plan as PDF
+              </button>
+            )}
+            {sharedState.rendered_html && (
+              <div 
+                style={{ 
+                  backgroundColor: 'white', 
+                  padding: '40px', 
+                  borderRadius: '12px', 
+                  boxShadow: '0 4px 6px rgba(0,0,0,0.1)' 
+                }}
+                dangerouslySetInnerHTML={{ __html: sharedState.rendered_html || '' }}
+                onClick={(e) => {
+                  // Prevent AI-generated buttons from auto-triggering callbacks
+                  const target = e.target as HTMLElement;
+                  if (target.tagName === 'BUTTON') {
+                    const buttonText = target.textContent?.toLowerCase() || '';
+                    if (buttonText.includes('change') && buttonText.includes('tone')) {
+                      console.log('🚫 Blocked auto tone change from rendered HTML');
+                      e.preventDefault();
+                      e.stopPropagation();
+                      return false;
+                    }
+                  }
+                }}
+              />
+            )}
+          </div>
+        )}
+
+        {view === 'roadmap_360' && sharedState.content_360_roadmap && (
+          // Content 360 Roadmap Dashboard
+          <Content360Dashboard
+            roadmap={sharedState.content_360_roadmap}
+            generatedContent={sharedState.generated_content || {}}
+            onGenerateChannel={generateChannelContent}
+            onViewCalendar={() => {
+              console.log('🗓️ Switching to Master Calendar view');
+              navigateToView('master_calendar');
+            }}
+          />
+        )}
+
+        {view === 'master_calendar' && sharedState.content_360_roadmap && (
+          <div>
+            {/* Phase Reports Section */}
+            <PhaseReports sharedState={sharedState} />
+            
+            {/* Master Calendar */}
+            <MasterContentCalendar
+              roadmap={sharedState.content_360_roadmap}
+              generatedContent={sharedState.generated_content || {}}
+              onGenerateChannel={generateChannelContent}
+              strategyId={currentStrategyId}
+              brandName={sharedState.user_input?.brand_name || sharedState.user_input?.product_name}
+              brandLogo={sharedState.user_input?.brand_logo}
+            />
+          </div>
+        )}
+
+        {/* Loading state if master_calendar view but no roadmap yet */}
+        {view === 'master_calendar' && !sharedState.content_360_roadmap && (
+          <div style={{ textAlign: 'center', padding: '60px 20px' }}>
+            <div style={{
+              display: 'inline-block',
+              padding: '40px',
+              backgroundColor: 'white',
+              borderRadius: '16px',
+              boxShadow: '0 8px 24px rgba(0,0,0,0.1)'
+            }}>
+              <div style={{
+                width: '60px',
+                height: '60px',
+                border: '4px solid #E5E7EB',
+                borderTopColor: '#8B5CF6',
+                borderRadius: '50%',
+                margin: '0 auto 20px',
+                animation: 'spin 1s linear infinite'
+              }} />
+              <p style={{ fontSize: '18px', color: '#6B7280', fontWeight: '600' }}>
+                📂 Loading campaign calendar...
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* Roadmap View - No Loading State Needed (handled in button) */}
+        {view === 'roadmap_360' && !sharedState.content_360_roadmap && (
+          <div style={{ textAlign: 'center', padding: '60px 20px' }}>
+            <div style={{
+              display: 'inline-block',
+              padding: '40px',
+              backgroundColor: 'white',
+              borderRadius: '16px',
+              boxShadow: '0 8px 24px rgba(0,0,0,0.1)'
+            }}>
+              <div style={{
+                width: '60px',
+                height: '60px',
+                border: '4px solid #E5E7EB',
+                borderTopColor: '#8B5CF6',
+                borderRadius: '50%',
+                margin: '0 auto 20px',
+                animation: 'spin 1s linear infinite'
+              }} />
+              <p style={{ fontSize: '18px', color: '#6B7280', fontWeight: '600' }}>
+                🎯 Generating 360° Content Strategy Roadmap...
+              </p>
+            </div>
+          </div>
+        )}
+
+        {view === 'error' && (
+          <div className="max-w-2xl mx-auto bg-white p-12 rounded-3xl shadow-2xl border border-rose-100 text-center space-y-6">
+            <div className="w-20 h-20 bg-rose-100 rounded-full flex items-center justify-center text-rose-600 mx-auto">
+              <i className="fas fa-exclamation-triangle text-3xl"></i>
+            </div>
+            <h2 className="text-3xl font-black text-slate-900 uppercase">System Interruption</h2>
+            <p className="text-slate-500">{errorMessage || "The agent network encountered a persistent error. This is often due to API rate limits or transient service unavailability."}</p>
+            <div className="pt-4 flex flex-col sm:flex-row gap-4 justify-center">
+              <button onClick={() => window.location.reload()} className="px-8 py-4 bg-indigo-600 text-white font-bold rounded-2xl shadow-xl hover:bg-indigo-700 transition">
+                Restart From Beginning
+              </button>
+            </div>
+          </div>
+        )}
+      </main>
+
+      <footer className="text-center text-slate-400 text-sm py-8 border-t border-slate-200">
+        <p>© 2025 MarketMind AI Multi-Agent Intelligence System. All data proprietary.</p>
+      </footer>
+    </div>
+  );
+}
+
+export default App;

@@ -1,0 +1,1577 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { db } from '../src/services/database';
+import { colors } from '../src/styles/colors';
+import { generateInstagramImageWithNanoBanana, downloadImageFromUrl } from '../services/nanoBananaService';
+
+interface ContentCalendarProps {
+  roadmap: any;
+  generatedContent: any;
+  onGenerateChannel: (channelId: string, channelType: string, channelData: any) => void;
+  strategyId?: string | null;  // Add strategyId to fetch content from Supabase
+  brandName?: string;  // Brand name for logo
+  brandLogo?: string;  // Brand logo URL
+}
+
+interface CalendarEvent {
+  id: string;
+  channel: string;
+  channelIcon: string;
+  channelColor: string;
+  date: Date;
+  weekNumber: number;
+  dayOfWeek: string;
+  contentType: string;
+  topic: string;
+  description: string;
+  priority: 'high' | 'medium' | 'low';
+  status: 'not_generated' | 'generated' | 'scheduled' | 'published';
+  estimatedTime: string;
+  content?: any;
+}
+
+export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
+  roadmap,
+  generatedContent,
+  onGenerateChannel,
+  strategyId,
+  brandName,
+  brandLogo
+}) => {
+  const [viewMode, setViewMode] = useState<'calendar' | 'list'>('calendar');
+  const [filterChannel, setFilterChannel] = useState<string>('all');
+  const [filterWeek, setFilterWeek] = useState<number>(0); // 0 = all weeks
+  const [selectedEvent, setSelectedEvent] = useState<CalendarEvent | null>(null);
+  const [generatedImage, setGeneratedImage] = useState<string | null>(null);
+  const [isGeneratingImage, setIsGeneratingImage] = useState(false);
+  const [showContentModal, setShowContentModal] = useState(false);
+  const [loadedContent, setLoadedContent] = useState<any>({});
+  const [isLoadingContent, setIsLoadingContent] = useState(false);
+  const [refreshTrigger, setRefreshTrigger] = useState(0); // Add refresh trigger
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  
+  // Load generated content from Supabase
+  useEffect(() => {
+    const loadContentFromDatabase = async () => {
+      if (!strategyId) {
+        console.log('⚠️ No strategy ID provided, using in-memory content only');
+        return;
+      }
+      
+      setIsLoadingContent(true);
+      console.log('💾 Loading generated content from Supabase for strategy:', strategyId);
+      
+      try {
+        const content = await db.content.getByStrategy(strategyId);
+        console.log('✅ Loaded', content.length, 'content items from database');
+        
+        // Transform content array into lookup object by channel_id
+        const contentMap: any = {};
+        content.forEach((item: any) => {
+          contentMap[item.channel_id] = {
+            channel_id: item.channel_id,
+            channel_type: item.channel_type,
+            channel_name: item.channel_name,
+            channel_data: item.channel_data,
+            content: item.content,
+            generated_at: item.generated_at,
+            status: item.status
+          };
+        });
+        
+        setLoadedContent(contentMap);
+        console.log('✅ Content loaded:', Object.keys(contentMap));
+      } catch (error) {
+        console.error('❌ Failed to load content from database:', error);
+      } finally {
+        setIsLoadingContent(false);
+      }
+    };
+    
+    loadContentFromDatabase();
+    
+    // Listen for content generation events
+    const handleContentGenerated = () => {
+      console.log('🔄 Content generated event received, refreshing...');
+      setRefreshTrigger(prev => prev + 1);
+    };
+    
+    window.addEventListener('contentGenerated', handleContentGenerated);
+    
+    return () => {
+      window.removeEventListener('contentGenerated', handleContentGenerated);
+    };
+  }, [strategyId, refreshTrigger]); // Re-run when refreshTrigger changes
+  
+  // Auto-generate Instagram image when modal opens
+  useEffect(() => {
+    if (showContentModal && selectedEvent && selectedEvent.channel === 'Instagram' && selectedEvent.content) {
+      // Reset image state
+      setGeneratedImage(null);
+      
+      // Auto-generate image
+      if (selectedEvent.content.caption && selectedEvent.content.visual_concept) {
+        console.log('🎞️ Auto-generating Instagram image...');
+        generateInstagramImageWithAI(
+          selectedEvent.content.caption,
+          selectedEvent.content.hook,
+          selectedEvent.content.visual_concept,
+          true // autoMode = true (no alerts, no download)
+        );
+      }
+    }
+  }, [showContentModal, selectedEvent]);
+  
+  // Copy content to clipboard
+  const copyToClipboard = (text: string) => {
+    navigator.clipboard.writeText(text).then(() => {
+      alert('✅ Content copied to clipboard!');
+    }).catch(err => {
+      console.error('Failed to copy:', err);
+      alert('❌ Failed to copy content');
+    });
+  };
+
+  // Generate Instagram image with Gemini Imagen API
+  const generateInstagramImageWithAI = async (caption: string, hook?: string, visualConcept?: any, autoMode: boolean = false) => {
+    try {
+      setIsGeneratingImage(true);
+      console.log('🎨 Starting image generation...');
+      
+      const result = await generateInstagramImageWithNanoBanana(
+        visualConcept,
+        caption,
+        brandName
+      );
+      
+      console.log('✅ Image generated successfully:', result.requestId);
+      
+      // Store the generated image in state
+      setGeneratedImage(result.imageUrl);
+      
+      // Download the generated image only if not auto mode
+      if (!autoMode) {
+        downloadImageFromUrl(result.imageUrl, `instagram-${brandName || 'post'}-${Date.now()}.png`);
+      }
+      
+      // Check if it's a real API call or mock
+      const isMock = result.requestId.startsWith('mock_');
+      
+      if (!autoMode) {
+        if (isMock) {
+          alert('✅ Instagram visual generated and downloaded!\n\nUsing visual concept-based generator.\nThe image shows your caption with the brand colors and style from your visual concept.\n\nCheck your downloads folder.');
+        } else {
+          alert('✅ Instagram image generated with AI!\n\nProfessional AI-generated image downloaded successfully.\n\nCheck your downloads folder.');
+        }
+      }
+      
+    } catch (error) {
+      console.error('❌ Image generation failed:', error);
+      if (!autoMode) {
+        alert('❌ Failed to generate image.\n\nError: ' + (error instanceof Error ? error.message : 'Unknown error') + '\n\nPlease try again.');
+      }
+    } finally {
+      setIsGeneratingImage(false);
+    }
+  };
+
+  // Generate calendar events from roadmap
+  const generateCalendarEvents = (): CalendarEvent[] => {
+    const events: CalendarEvent[] = [];
+    const today = new Date();
+    
+    // Helper to add days
+    const addDays = (date: Date, days: number) => {
+      const result = new Date(date);
+      result.setDate(result.getDate() + days);
+      return result;
+    };
+
+    // Get week number
+    const getWeekNumber = (date: Date) => {
+      const firstDay = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+      const daysDiff = Math.floor((date.getTime() - firstDay.getTime()) / (1000 * 60 * 60 * 24));
+      return Math.floor(daysDiff / 7) + 1;
+    };
+
+    const getDayOfWeek = (date: Date) => {
+      const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+      return days[date.getDay()];
+    };
+
+    // Instagram - Daily posts for 4 weeks
+    const instagramChannel = roadmap.social_media?.find((ch: any) => 
+      ch.channel_name.toLowerCase().includes('instagram')
+    );
+    if (instagramChannel) {
+      for (let day = 0; day < 28; day++) {
+        const postDate = addDays(today, day);
+        const suggestion = instagramChannel.content_suggestions?.[day % (instagramChannel.content_suggestions?.length || 1)];
+        const eventId = `instagram_day_${day + 1}`;
+        
+        // Check if THIS SPECIFIC content exists (by exact eventId match)
+        const hasContent = !!loadedContent[eventId];
+        const contentData = loadedContent[eventId]?.content || null;
+        
+        events.push({
+          id: eventId,
+          channel: 'Instagram',
+          channelIcon: '📷',
+          channelColor: colors.primary,
+          date: postDate,
+          weekNumber: getWeekNumber(postDate),
+          dayOfWeek: getDayOfWeek(postDate),
+          contentType: suggestion?.type || 'Feed Post',
+          topic: suggestion?.topic || `Day ${day + 1} Post`,
+          description: suggestion?.description || 'Daily Instagram content',
+          priority: day < 7 ? 'high' : day < 14 ? 'medium' : 'low',
+          status: hasContent ? 'generated' : 'not_generated',
+          estimatedTime: '30 min',
+          content: contentData
+        });
+      }
+    }
+
+    // LinkedIn - 3 posts per week (Mon, Wed, Fri)
+    const linkedinChannel = roadmap.social_media?.find((ch: any) => 
+      ch.channel_name.toLowerCase().includes('linkedin')
+    );
+    if (linkedinChannel) {
+      const postDays = [1, 3, 5]; // Mon, Wed, Fri
+      for (let week = 0; week < 4; week++) {
+        postDays.forEach((dayOfWeek, idx) => {
+          const postDate = addDays(today, week * 7 + dayOfWeek);
+          const suggestion = linkedinChannel.content_suggestions?.[idx];
+          const eventId = `linkedin_week${week + 1}_post${idx + 1}`;
+          
+          // Check if THIS SPECIFIC content exists (by exact eventId match)
+          const hasContent = !!loadedContent[eventId];
+          const contentData = loadedContent[eventId]?.content || null;
+          
+          events.push({
+            id: eventId,
+            channel: 'LinkedIn',
+            channelIcon: '💼',
+            channelColor: colors.primaryDark,
+            date: postDate,
+            weekNumber: week + 1,
+            dayOfWeek: getDayOfWeek(postDate),
+            contentType: suggestion?.type || 'Thought Leadership Post',
+            topic: suggestion?.topic || 'Professional insight',
+            description: suggestion?.description || 'LinkedIn professional content',
+            priority: week === 0 ? 'high' : 'medium',
+            status: hasContent ? 'generated' : 'not_generated',
+            estimatedTime: '45 min',
+            content: contentData
+          });
+        });
+      }
+    }
+
+    // Twitter - Daily (weekdays only)
+    const twitterChannel = roadmap.social_media?.find((ch: any) => 
+      ch.channel_name.toLowerCase().includes('twitter') || ch.channel_name.toLowerCase().includes('x')
+    );
+    if (twitterChannel) {
+      for (let day = 0; day < 28; day++) {
+        const postDate = addDays(today, day);
+        if (postDate.getDay() === 0 || postDate.getDay() === 6) continue; // Skip weekends
+        
+        const suggestion = twitterChannel.content_suggestions?.[day % 5];
+        const eventId = `twitter_day_${day + 1}`;
+        
+        // Check if THIS SPECIFIC content exists (by exact eventId match)
+        const hasContent = !!loadedContent[eventId];
+        const contentData = loadedContent[eventId]?.content || null;
+        
+        events.push({
+          id: eventId,
+          channel: 'Twitter/X',
+          channelIcon: '🐦',
+          channelColor: colors.primaryLight,
+          date: postDate,
+          weekNumber: getWeekNumber(postDate),
+          dayOfWeek: getDayOfWeek(postDate),
+          contentType: day % 3 === 0 ? 'Thread' : 'Tweet',
+          topic: suggestion?.topic || `Daily thought`,
+          description: suggestion?.description || 'Twitter engagement content',
+          priority: day < 7 ? 'high' : 'low',
+          status: hasContent ? 'generated' : 'not_generated',
+          estimatedTime: '15 min',
+          content: contentData
+        });
+      }
+    }
+
+    // YouTube - Weekly videos
+    const youtubeChannel = roadmap.social_media?.find((ch: any) => 
+      ch.channel_name.toLowerCase().includes('youtube') && !ch.channel_name.toLowerCase().includes('ads')
+    );
+    if (youtubeChannel) {
+      for (let week = 0; week < 4; week++) {
+        const postDate = addDays(today, week * 7 + 2); // Every Tuesday
+        const suggestion = youtubeChannel.content_suggestions?.[week];
+        const eventId = `youtube_week${week + 1}`;
+        
+        // Check if THIS SPECIFIC content exists (by exact eventId match)
+        const hasContent = !!loadedContent[eventId];
+        const contentData = loadedContent[eventId]?.content || null;
+        
+        events.push({
+          id: eventId,
+          channel: 'YouTube',
+          channelIcon: '▶️',
+          channelColor: colors.grayDark,
+          date: postDate,
+          weekNumber: week + 1,
+          dayOfWeek: 'Tuesday',
+          contentType: 'Video',
+          topic: suggestion?.topic || `Week ${week + 1} Video`,
+          description: suggestion?.description || 'YouTube educational content',
+          priority: week === 0 ? 'high' : 'medium',
+          status: hasContent ? 'generated' : 'not_generated',
+          estimatedTime: '4-6 hours',
+          content: contentData
+        });
+      }
+    }
+
+    // Blog Posts - Bi-weekly
+    const blogChannel = roadmap.owned_media?.find((ch: any) => 
+      ch.channel_name.toLowerCase().includes('blog')
+    );
+    if (blogChannel) {
+      for (let post = 0; post < 8; post++) {
+        const postDate = addDays(today, post * 3.5); // Every 3.5 days
+        const suggestion = blogChannel.content_suggestions?.[post % (blogChannel.content_suggestions?.length || 1)];
+        const eventId = `blog_post_${post + 1}`;
+        
+        // Check if THIS SPECIFIC content exists (by exact eventId match)
+        const hasContent = !!loadedContent[eventId];
+        const contentData = loadedContent[eventId]?.content || null;
+        
+        events.push({
+          id: eventId,
+          channel: 'Blog',
+          channelIcon: '📝',
+          channelColor: colors.gray,
+          date: postDate,
+          weekNumber: getWeekNumber(postDate),
+          dayOfWeek: getDayOfWeek(postDate),
+          contentType: suggestion?.type || 'Blog Post',
+          topic: suggestion?.topic || `Blog Article ${post + 1}`,
+          description: suggestion?.description || 'SEO-optimized blog content',
+          priority: post < 2 ? 'high' : 'medium',
+          status: hasContent ? 'generated' : 'not_generated',
+          estimatedTime: '2-3 hours',
+          content: contentData
+        });
+      }
+    }
+
+    // Email Marketing - Weekly newsletters
+    const emailChannel = roadmap.owned_media?.find((ch: any) => 
+      ch.channel_name.toLowerCase().includes('email')
+    );
+    if (emailChannel) {
+      for (let week = 0; week < 4; week++) {
+        const postDate = addDays(today, week * 7 + 4); // Every Thursday
+        const eventId = `email_week${week + 1}`;
+        
+        // Check if THIS SPECIFIC content exists (by exact eventId match)
+        const hasContent = !!loadedContent[eventId];
+        const contentData = loadedContent[eventId]?.content || null;
+        
+        events.push({
+          id: eventId,
+          channel: 'Email Newsletter',
+          channelIcon: '📧',
+          channelColor: colors.grayDarker,
+          date: postDate,
+          weekNumber: week + 1,
+          dayOfWeek: 'Thursday',
+          contentType: 'Newsletter',
+          topic: `Week ${week + 1} Newsletter`,
+          description: 'Weekly email to subscribers',
+          priority: 'high',
+          status: hasContent ? 'generated' : 'not_generated',
+          estimatedTime: '1 hour',
+          content: contentData
+        });
+      }
+    }
+
+    return events.sort((a, b) => a.date.getTime() - b.date.getTime());
+  };
+
+  const allEvents = generateCalendarEvents();
+  
+  // Filter events
+  const filteredEvents = allEvents.filter(event => {
+    if (filterChannel !== 'all' && event.channel !== filterChannel) return false;
+    if (filterWeek !== 0 && event.weekNumber !== filterWeek) return false;
+    return true;
+  });
+
+  // Get unique channels
+  const channels = Array.from(new Set(allEvents.map(e => e.channel)));
+  const weeks = Array.from(new Set(allEvents.map(e => e.weekNumber))).sort();
+
+  // Group by week for calendar view
+  const eventsByWeek = weeks.map(weekNum => ({
+    week: weekNum,
+    events: filteredEvents.filter(e => e.weekNumber === weekNum)
+  }));
+
+  const getPriorityColor = (priority: string) => {
+    switch (priority) {
+      case 'high': return colors.grayDarker;
+      case 'medium': return colors.grayDark;
+      case 'low': return colors.gray;
+      default: return colors.gray;
+    }
+  };
+  
+  const getStatusColor = (status: string) => {
+    switch (status) {
+      case 'published': return colors.grayDarker;
+      case 'scheduled': return colors.primaryDark;
+      case 'generated': return colors.primary;
+      case 'not_generated': return colors.grayLight;
+      default: return colors.grayLight;
+    }
+  };
+
+  const getStatusLabel = (status: string) => {
+    switch(status) {
+      case 'published': return '✓ Published';
+      case 'scheduled': return '📅 Scheduled';
+      case 'generated': return '✅ Ready';
+      case 'not_generated': return '⏸️ Not Generated';
+      default: return status;
+    }
+  };
+
+  return (
+    <div style={{ maxWidth: '1400px', margin: '0 auto', padding: '20px' }}>
+      {/* Header */}
+      <div style={{
+        background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+        color: 'white',
+        padding: '40px',
+        borderRadius: '16px',
+        marginBottom: '30px',
+        textAlign: 'center'
+      }}>
+        <h1 style={{ fontSize: '36px', fontWeight: '800', marginBottom: '12px' }}>
+          🗓️ Master Content Calendar
+        </h1>
+        <p style={{ fontSize: '18px', opacity: 0.95, marginBottom: '20px' }}>
+          Your complete publishing schedule across all channels • {filteredEvents.length} posts planned
+        </p>
+        <div style={{ fontSize: '14px', opacity: 0.9 }}>
+          <span>📷 {allEvents.filter(e => e.channel === 'Instagram').length} Instagram</span>
+          <span style={{ margin: '0 15px' }}>•</span>
+          <span>💼 {allEvents.filter(e => e.channel === 'LinkedIn').length} LinkedIn</span>
+          <span style={{ margin: '0 15px' }}>•</span>
+          <span>🐦 {allEvents.filter(e => e.channel === 'Twitter/X').length} Twitter</span>
+          <span style={{ margin: '0 15px' }}>•</span>
+          <span>▶️ {allEvents.filter(e => e.channel === 'YouTube').length} YouTube</span>
+          <span style={{ margin: '0 15px' }}>•</span>
+          <span>📝 {allEvents.filter(e => e.channel === 'Blog').length} Blog</span>
+          <span style={{ margin: '0 15px' }}>•</span>
+          <span>📧 {allEvents.filter(e => e.channel === 'Email Newsletter').length} Email</span>
+        </div>
+      </div>
+
+      {/* Filters and Controls */}
+      <div style={{
+        backgroundColor: 'white',
+        padding: '24px',
+        borderRadius: '12px',
+        boxShadow: '0 2px 8px rgba(0,0,0,0.1)',
+        marginBottom: '24px',
+        display: 'flex',
+        gap: '20px',
+        flexWrap: 'wrap',
+        alignItems: 'center'
+      }}>
+        {/* View Mode Toggle */}
+        <div style={{ display: 'flex', gap: '8px' }}>
+          <button
+            onClick={() => setViewMode('calendar')}
+            style={{
+              backgroundColor: viewMode === 'calendar' ? '#667eea' : '#F3F4F6',
+              color: viewMode === 'calendar' ? 'white' : '#6B7280',
+              padding: '8px 20px',
+              border: 'none',
+              borderRadius: '8px',
+              fontSize: '14px',
+              fontWeight: '600',
+              cursor: 'pointer'
+            }}
+          >
+            📅 Calendar View
+          </button>
+          <button
+            onClick={() => setViewMode('list')}
+            style={{
+              backgroundColor: viewMode === 'list' ? '#667eea' : '#F3F4F6',
+              color: viewMode === 'list' ? 'white' : '#6B7280',
+              padding: '8px 20px',
+              border: 'none',
+              borderRadius: '8px',
+              fontSize: '14px',
+              fontWeight: '600',
+              cursor: 'pointer'
+            }}
+          >
+            📋 List View
+          </button>
+        </div>
+
+        {/* Channel Filter */}
+        <div>
+          <label style={{ fontSize: '12px', fontWeight: '600', color: '#6B7280', marginBottom: '4px', display: 'block' }}>
+            Filter by Channel
+          </label>
+          <select
+            value={filterChannel}
+            onChange={(e) => setFilterChannel(e.target.value)}
+            style={{
+              padding: '8px 16px',
+              border: '2px solid #E5E7EB',
+              borderRadius: '8px',
+              fontSize: '14px',
+              fontWeight: '500',
+              cursor: 'pointer',
+              backgroundColor: 'white'
+            }}
+          >
+            <option value="all">All Channels ({allEvents.length})</option>
+            {channels.map(channel => (
+              <option key={channel} value={channel}>
+                {channel} ({allEvents.filter(e => e.channel === channel).length})
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {/* Week Filter */}
+        <div>
+          <label style={{ fontSize: '12px', fontWeight: '600', color: '#6B7280', marginBottom: '4px', display: 'block' }}>
+            Filter by Week
+          </label>
+          <select
+            value={filterWeek}
+            onChange={(e) => setFilterWeek(Number(e.target.value))}
+            style={{
+              padding: '8px 16px',
+              border: '2px solid #E5E7EB',
+              borderRadius: '8px',
+              fontSize: '14px',
+              fontWeight: '500',
+              cursor: 'pointer',
+              backgroundColor: 'white'
+            }}
+          >
+            <option value={0}>All Weeks</option>
+            {weeks.map(week => (
+              <option key={week} value={week}>Week {week}</option>
+            ))}
+          </select>
+        </div>
+
+        {/* Stats */}
+        <div style={{ marginLeft: 'auto', textAlign: 'right' }}>
+          <div style={{ fontSize: '12px', color: '#6B7280', marginBottom: '4px' }}>
+            Generated: {filteredEvents.filter(e => e.status === 'generated').length} / {filteredEvents.length}
+          </div>
+          <div style={{
+            height: '8px',
+            width: '150px',
+            backgroundColor: '#E5E7EB',
+            borderRadius: '4px',
+            overflow: 'hidden'
+          }}>
+            <div style={{
+              height: '100%',
+              width: `${(filteredEvents.filter(e => e.status === 'generated').length / filteredEvents.length) * 100}%`,
+              backgroundColor: '#10B981',
+              transition: 'width 0.3s'
+            }} />
+          </div>
+        </div>
+      </div>
+
+      {/* Calendar View */}
+      {viewMode === 'calendar' && (
+        <div>
+          {eventsByWeek.map(({ week, events }) => (
+            <div key={week} style={{ marginBottom: '32px' }}>
+              <h2 style={{
+                fontSize: '22px',
+                fontWeight: '700',
+                color: '#1F2937',
+                marginBottom: '16px',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '12px'
+              }}>
+                <span style={{
+                  backgroundColor: '#667eea',
+                  color: 'white',
+                  padding: '6px 16px',
+                  borderRadius: '8px',
+                  fontSize: '16px'
+                }}>
+                  Week {week}
+                </span>
+                <span style={{ fontSize: '16px', color: '#6B7280', fontWeight: '500' }}>
+                  {events.length} posts
+                </span>
+              </h2>
+
+              <div style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))',
+                gap: '16px'
+              }}>
+                {events.map(event => (
+                  <div
+                    key={event.id}
+                    style={{
+                      backgroundColor: 'white',
+                      border: `3px solid ${event.channelColor}`,
+                      borderRadius: '12px',
+                      padding: '16px',
+                      boxShadow: '0 2px 8px rgba(0,0,0,0.1)',
+                      transition: 'transform 0.2s, box-shadow 0.2s',
+                      cursor: 'pointer'
+                    }}
+                    onMouseEnter={(e) => {
+                      e.currentTarget.style.transform = 'translateY(-4px)';
+                      e.currentTarget.style.boxShadow = '0 8px 16px rgba(0,0,0,0.15)';
+                    }}
+                    onMouseLeave={(e) => {
+                      e.currentTarget.style.transform = 'translateY(0)';
+                      e.currentTarget.style.boxShadow = '0 2px 8px rgba(0,0,0,0.1)';
+                    }}
+                  >
+                    {/* Header */}
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'start', marginBottom: '12px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <span style={{ fontSize: '24px' }}>{event.channelIcon}</span>
+                        <div>
+                          <div style={{ fontSize: '14px', fontWeight: '700', color: event.channelColor }}>
+                            {event.channel}
+                          </div>
+                          <div style={{ fontSize: '12px', color: '#6B7280' }}>
+                            {event.dayOfWeek}, {event.date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+                          </div>
+                        </div>
+                      </div>
+                      <span
+                        style={{
+                          backgroundColor: `${getStatusColor(event.status)}20`,
+                          color: getStatusColor(event.status),
+                          padding: '4px 8px',
+                          borderRadius: '6px',
+                          fontSize: '11px',
+                          fontWeight: '600'
+                        }}
+                      >
+                        {getStatusLabel(event.status)}
+                      </span>
+                    </div>
+
+                    {/* Content Type */}
+                    <div style={{
+                      display: 'inline-block',
+                      backgroundColor: '#F3F4F6',
+                      padding: '4px 12px',
+                      borderRadius: '6px',
+                      fontSize: '12px',
+                      fontWeight: '600',
+                      color: '#4B5563',
+                      marginBottom: '8px'
+                    }}>
+                      {event.contentType}
+                    </div>
+
+                    {/* Topic */}
+                    <h3 style={{
+                      fontSize: '16px',
+                      fontWeight: '700',
+                      color: '#1F2937',
+                      marginBottom: '8px',
+                      lineHeight: '1.4'
+                    }}>
+                      {event.topic}
+                    </h3>
+
+                    {/* Description */}
+                    <p style={{
+                      fontSize: '13px',
+                      color: '#6B7280',
+                      lineHeight: '1.5',
+                      marginBottom: '12px'
+                    }}>
+                      {event.description}
+                    </p>
+
+                    {/* Footer */}
+                    <div style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      paddingTop: '12px',
+                      borderTop: '1px solid #E5E7EB'
+                    }}>
+                      <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                        <span
+                          style={{
+                            width: '8px',
+                            height: '8px',
+                            borderRadius: '50%',
+                            backgroundColor: getPriorityColor(event.priority)
+                          }}
+                        />
+                        <span style={{ fontSize: '12px', color: '#6B7280' }}>
+                          ⏱️ {event.estimatedTime}
+                        </span>
+                      </div>
+
+                      {event.status === 'not_generated' && (
+                        <button
+                          onClick={() => {
+                            console.log('🚀 Generate button clicked for:', event.id, event.channel);
+                            
+                            // Improved channel matching - handle Twitter/X, LinkedIn, etc.
+                            const channelLower = event.channel.toLowerCase();
+                            const channelData = roadmap.social_media?.find((ch: any) => {
+                              const chName = ch.channel_name.toLowerCase();
+                              // Match Twitter/X with either twitter or x
+                              if (channelLower.includes('twitter') || channelLower.includes('x')) {
+                                return chName.includes('twitter') || chName.includes('x');
+                              }
+                              // Standard matching for other channels
+                              return chName.includes(channelLower.split('/')[0]);
+                            }) || roadmap.owned_media?.find((ch: any) => {
+                              const chName = ch.channel_name.toLowerCase();
+                              return chName.includes(channelLower.split('/')[0]);
+                            });
+                            
+                            console.log('📊 Channel data found:', !!channelData);
+                            if (channelData) {
+                              console.log('✅ Calling onGenerateChannel with channel:', channelData.channel_name);
+                              onGenerateChannel(event.id, event.channel, channelData);
+                            } else {
+                              console.error('❌ No channel data found for:', event.channel);
+                              console.log('🔍 Available social_media channels:', roadmap.social_media?.map((ch: any) => ch.channel_name));
+                              console.log('🔍 Available owned_media channels:', roadmap.owned_media?.map((ch: any) => ch.channel_name));
+                              alert('Channel data not found in roadmap. Cannot generate content.');
+                            }
+                          }}
+                          style={{
+                            backgroundColor: event.channelColor,
+                            color: 'white',
+                            padding: '6px 12px',
+                            border: 'none',
+                            borderRadius: '6px',
+                            fontSize: '12px',
+                            fontWeight: '600',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          🚀 Generate
+                        </button>
+                      )}
+
+                      {event.status === 'generated' && (
+                        <button
+                          onClick={() => {
+                            setSelectedEvent(event);
+                            setShowContentModal(true);
+                          }}
+                          style={{
+                            backgroundColor: '#10B981',
+                            color: 'white',
+                            padding: '6px 12px',
+                            border: 'none',
+                            borderRadius: '6px',
+                            fontSize: '12px',
+                            fontWeight: '600',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          👁️ View Content
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* List View */}
+      {viewMode === 'list' && (
+        <div style={{
+          backgroundColor: 'white',
+          borderRadius: '12px',
+          boxShadow: '0 2px 8px rgba(0,0,0,0.1)',
+          overflow: 'hidden'
+        }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+            <thead>
+              <tr style={{ backgroundColor: '#F9FAFB', borderBottom: '2px solid #E5E7EB' }}>
+                <th style={{ padding: '16px', textAlign: 'left', fontSize: '13px', fontWeight: '700', color: '#6B7280' }}>DATE</th>
+                <th style={{ padding: '16px', textAlign: 'left', fontSize: '13px', fontWeight: '700', color: '#6B7280' }}>CHANNEL</th>
+                <th style={{ padding: '16px', textAlign: 'left', fontSize: '13px', fontWeight: '700', color: '#6B7280' }}>TYPE</th>
+                <th style={{ padding: '16px', textAlign: 'left', fontSize: '13px', fontWeight: '700', color: '#6B7280' }}>TOPIC</th>
+                <th style={{ padding: '16px', textAlign: 'left', fontSize: '13px', fontWeight: '700', color: '#6B7280' }}>STATUS</th>
+                <th style={{ padding: '16px', textAlign: 'left', fontSize: '13px', fontWeight: '700', color: '#6B7280' }}>TIME</th>
+                <th style={{ padding: '16px', textAlign: 'center', fontSize: '13px', fontWeight: '700', color: '#6B7280' }}>ACTION</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredEvents.map(event => (
+                <tr key={event.id} style={{ borderBottom: '1px solid #E5E7EB' }}>
+                  <td style={{ padding: '16px', fontSize: '13px', color: '#4B5563' }}>
+                    <div style={{ fontWeight: '600' }}>{event.date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</div>
+                    <div style={{ fontSize: '12px', color: '#9CA3AF' }}>{event.dayOfWeek}</div>
+                  </td>
+                  <td style={{ padding: '16px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <span style={{ fontSize: '20px' }}>{event.channelIcon}</span>
+                      <span style={{ fontSize: '14px', fontWeight: '600', color: event.channelColor }}>
+                        {event.channel}
+                      </span>
+                    </div>
+                  </td>
+                  <td style={{ padding: '16px', fontSize: '13px', color: '#6B7280' }}>{event.contentType}</td>
+                  <td style={{ padding: '16px', fontSize: '14px', fontWeight: '500', color: '#1F2937' }}>{event.topic}</td>
+                  <td style={{ padding: '16px' }}>
+                    <span
+                      style={{
+                        backgroundColor: `${getStatusColor(event.status)}20`,
+                        color: getStatusColor(event.status),
+                        padding: '4px 10px',
+                        borderRadius: '6px',
+                        fontSize: '12px',
+                        fontWeight: '600',
+                        display: 'inline-block'
+                      }}
+                    >
+                      {getStatusLabel(event.status)}
+                    </span>
+                  </td>
+                  <td style={{ padding: '16px', fontSize: '13px', color: '#6B7280' }}>{event.estimatedTime}</td>
+                  <td style={{ padding: '16px', textAlign: 'center' }}>
+                    {event.status === 'not_generated' && (
+                      <button
+                        onClick={() => {
+                          // Improved channel matching - handle Twitter/X, LinkedIn, etc.
+                          const channelLower = event.channel.toLowerCase();
+                          const channelData = roadmap.social_media?.find((ch: any) => {
+                            const chName = ch.channel_name.toLowerCase();
+                            if (channelLower.includes('twitter') || channelLower.includes('x')) {
+                              return chName.includes('twitter') || chName.includes('x');
+                            }
+                            return chName.includes(channelLower.split('/')[0]);
+                          }) || roadmap.owned_media?.find((ch: any) => {
+                            const chName = ch.channel_name.toLowerCase();
+                            return chName.includes(channelLower.split('/')[0]);
+                          });
+                          
+                          if (channelData) {
+                            onGenerateChannel(event.id, event.channel, channelData);
+                          } else {
+                            alert('Channel data not found in roadmap.');
+                          }
+                        }}
+                        style={{
+                          backgroundColor: event.channelColor,
+                          color: 'white',
+                          padding: '6px 16px',
+                          border: 'none',
+                          borderRadius: '6px',
+                          fontSize: '13px',
+                          fontWeight: '600',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        🚀 Generate
+                      </button>
+                    )}
+                    {event.status === 'generated' && (
+                      <button
+                        onClick={() => {
+                          setSelectedEvent(event);
+                          setShowContentModal(true);
+                        }}
+                        style={{
+                          backgroundColor: '#10B981',
+                          color: 'white',
+                          padding: '6px 16px',
+                          border: 'none',
+                          borderRadius: '6px',
+                          fontSize: '13px',
+                          fontWeight: '600',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        👁️ View Content
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      
+      {/* Content View Modal */}
+      {showContentModal && selectedEvent && (
+        <div style={{
+          position: 'fixed',
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          backgroundColor: 'rgba(0, 0, 0, 0.7)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          zIndex: 1000,
+          padding: '20px'
+        }}>
+          <div style={{
+            backgroundColor: 'white',
+            borderRadius: '16px',
+            maxWidth: '800px',
+            width: '100%',
+            maxHeight: '90vh',
+            overflow: 'auto',
+            boxShadow: '0 20px 60px rgba(0,0,0,0.3)'
+          }}>
+            {/* Modal Header */}
+            <div style={{
+              padding: '24px',
+              borderBottom: '2px solid #E5E7EB',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              background: `linear-gradient(135deg, ${selectedEvent.channelColor}20, ${selectedEvent.channelColor}05)`
+            }}>
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '8px' }}>
+                  <span style={{ fontSize: '24px' }}>{selectedEvent.channelIcon}</span>
+                  <h2 style={{ fontSize: '24px', fontWeight: '800', color: '#1F2937', margin: 0 }}>
+                    {selectedEvent.topic}
+                  </h2>
+                </div>
+                <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
+                  <span style={{
+                    backgroundColor: `${selectedEvent.channelColor}`,
+                    color: 'white',
+                    padding: '4px 12px',
+                    borderRadius: '6px',
+                    fontSize: '12px',
+                    fontWeight: '600'
+                  }}>
+                    {selectedEvent.channel}
+                  </span>
+                  <span style={{
+                    backgroundColor: '#F3F4F6',
+                    color: '#4B5563',
+                    padding: '4px 12px',
+                    borderRadius: '6px',
+                    fontSize: '12px',
+                    fontWeight: '600'
+                  }}>
+                    {selectedEvent.contentType}
+                  </span>
+                  <span style={{ fontSize: '13px', color: '#6B7280' }}>
+                    {selectedEvent.date.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}
+                  </span>
+                </div>
+              </div>
+              <button
+                onClick={() => setShowContentModal(false)}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  fontSize: '24px',
+                  cursor: 'pointer',
+                  color: '#9CA3AF',
+                  padding: '8px',
+                  lineHeight: 1
+                }}
+              >
+                ×
+              </button>
+            </div>
+            
+            {/* Modal Body */}
+            <div style={{ padding: '24px' }}>
+              {selectedEvent.content ? (
+                <div>
+                  {/* INSTAGRAM */}
+                  {selectedEvent.channel === 'Instagram' && (
+                    <div>
+                      {/* Image Preview Section */}
+                      <div style={{ marginBottom: '24px' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                          <h3 style={{ fontSize: '16px', fontWeight: '700', color: '#374151', margin: 0 }}>🖼️ Instagram Image</h3>
+                          <div style={{ display: 'flex', gap: '8px' }}>
+                            {generatedImage && (
+                              <button
+                                onClick={() => downloadImageFromUrl(generatedImage, `instagram-${brandName || 'post'}-${Date.now()}.png`)}
+                                style={{ backgroundColor: colors.primary, color: 'white', padding: '8px 16px', border: 'none', borderRadius: '6px', fontSize: '13px', fontWeight: '600', cursor: 'pointer' }}
+                              >
+                                📥 Download Image
+                              </button>
+                            )}
+                            <button
+                              onClick={() => generateInstagramImageWithAI(
+                                selectedEvent.content.caption, 
+                                selectedEvent.content.hook,
+                                selectedEvent.content.visual_concept,
+                                false
+                              )}
+                              disabled={isGeneratingImage}
+                              style={{ 
+                                backgroundColor: isGeneratingImage ? colors.gray : colors.primaryDark, 
+                                color: 'white', 
+                                padding: '8px 16px', 
+                                border: 'none', 
+                                borderRadius: '6px', 
+                                fontSize: '13px', 
+                                fontWeight: '600', 
+                                cursor: isGeneratingImage ? 'not-allowed' : 'pointer',
+                                opacity: isGeneratingImage ? 0.6 : 1
+                              }}
+                            >
+                              {isGeneratingImage ? '⏳ Generating...' : '🏭 Regenerate Visual'}
+                            </button>
+                          </div>
+                        </div>
+                        
+                        {/* Image Display */}
+                        {isGeneratingImage ? (
+                          <div style={{ 
+                            backgroundColor: '#F9FAFB', 
+                            padding: '40px', 
+                            borderRadius: '8px', 
+                            border: '2px dashed #E5E7EB',
+                            textAlign: 'center'
+                          }}>
+                            <div style={{ fontSize: '48px', marginBottom: '16px', animation: 'pulse 2s ease-in-out infinite' }}>⏳</div>
+                            <p style={{ fontSize: '16px', fontWeight: '600', color: colors.primaryDark, margin: '0 0 8px 0' }}>Generating your stunning Instagram visual...</p>
+                            <p style={{ fontSize: '13px', color: colors.gray, margin: 0 }}>Using Gemini Imagen AI to create a professional 1080x1080 post</p>
+                          </div>
+                        ) : generatedImage ? (
+                          <div style={{ 
+                            backgroundColor: '#000', 
+                            padding: '8px', 
+                            borderRadius: '8px', 
+                            border: '3px solid ' + colors.primary
+                          }}>
+                            <img 
+                              src={generatedImage} 
+                              alt="Generated Instagram Post" 
+                              style={{ 
+                                width: '100%', 
+                                height: 'auto', 
+                                borderRadius: '4px',
+                                display: 'block'
+                              }} 
+                            />
+                            <div style={{ 
+                              marginTop: '8px', 
+                              padding: '8px', 
+                              backgroundColor: colors.primaryLight + '20', 
+                              borderRadius: '4px',
+                              textAlign: 'center'
+                            }}>
+                              <p style={{ fontSize: '12px', color: colors.primaryDark, fontWeight: '600', margin: 0 }}>
+                                ✅ 1080x1080 Instagram-ready visual generated with Gemini Imagen
+                              </p>
+                            </div>
+                          </div>
+                        ) : (
+                          <div style={{ 
+                            backgroundColor: '#F9FAFB', 
+                            padding: '16px', 
+                            borderRadius: '8px', 
+                            border: '2px dashed #E5E7EB',
+                            textAlign: 'center'
+                          }}>
+                            <div style={{ fontSize: '48px', marginBottom: '8px' }}>🎨</div>
+                            <p style={{ fontSize: '14px', color: colors.gray, margin: 0 }}>Image will generate automatically...</p>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Caption Section */}
+                      <div style={{ marginBottom: '24px' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                          <h3 style={{ fontSize: '16px', fontWeight: '700', color: '#374151', margin: 0 }}>📝 Caption (Ready to Post)</h3>
+                          <button
+                            onClick={() => copyToClipboard(selectedEvent.content.caption + '\n\n' + (selectedEvent.content.hashtags?.map((t: string) => '#' + t).join(' ') || ''))}
+                            style={{ backgroundColor: colors.primary, color: 'white', padding: '8px 16px', border: 'none', borderRadius: '6px', fontSize: '13px', fontWeight: '600', cursor: 'pointer' }}
+                          >
+                            📋 Copy Full Post
+                          </button>
+                        </div>
+                        <div style={{ backgroundColor: '#F9FAFB', padding: '20px', borderRadius: '8px', fontSize: '15px', lineHeight: '1.7', color: '#1F2937', whiteSpace: 'pre-wrap', fontFamily: 'system-ui', border: '2px solid #E5E7EB' }}>
+                          {selectedEvent.content.caption}
+                          {selectedEvent.content.hashtags && (
+                            <div style={{ marginTop: '16px', color: colors.primary, fontWeight: '500' }}>
+                              {selectedEvent.content.hashtags.map((tag: string) => '#' + tag).join(' ')}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Visual Design Specifications */}
+                      {selectedEvent.content.visual_concept && (
+                        <div style={{ marginBottom: '24px' }}>
+                          <h3 style={{ fontSize: '18px', fontWeight: '700', color: '#374151', marginBottom: '16px', borderBottom: '2px solid ' + colors.primary, paddingBottom: '8px' }}>🎨 Professional Visual Design Specifications</h3>
+                          
+                          {/* Layout & Style */}
+                          <div style={{ marginBottom: '20px', backgroundColor: 'white', padding: '16px', borderRadius: '8px', border: '1px solid #E5E7EB' }}>
+                            <h4 style={{ fontSize: '14px', fontWeight: '700', color: colors.primaryDark, marginBottom: '8px' }}>🖼️ Layout Style</h4>
+                            <p style={{ fontSize: '15px', color: '#1F2937', margin: 0, textTransform: 'capitalize' }}>{selectedEvent.content.visual_concept.layout_style?.replace(/_/g, ' ')}</p>
+                          </div>
+
+                          {/* Color Palette */}
+                          <div style={{ marginBottom: '20px', backgroundColor: 'white', padding: '16px', borderRadius: '8px', border: '1px solid #E5E7EB' }}>
+                            <h4 style={{ fontSize: '14px', fontWeight: '700', color: colors.primaryDark, marginBottom: '12px' }}>🎨 Color Palette</h4>
+                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '12px', marginBottom: '12px' }}>
+                              {selectedEvent.content.visual_concept.color_palette && Object.entries(selectedEvent.content.visual_concept.color_palette)
+                                .filter(([key]) => key !== 'rationale')
+                                .map(([name, color]: [string, any]) => (
+                                  <div key={name} style={{ textAlign: 'center' }}>
+                                    <div style={{ 
+                                      width: '60px', 
+                                      height: '60px', 
+                                      backgroundColor: color, 
+                                      borderRadius: '8px', 
+                                      margin: '0 auto 6px',
+                                      border: '2px solid #E5E7EB',
+                                      boxShadow: '0 2px 4px rgba(0,0,0,0.1)'
+                                    }} />
+                                    <div style={{ fontSize: '11px', fontWeight: '600', color: colors.gray, textTransform: 'capitalize' }}>{name}</div>
+                                    <div style={{ fontSize: '10px', color: colors.grayLight, fontFamily: 'monospace' }}>{color}</div>
+                                  </div>
+                                ))}
+                            </div>
+                            <p style={{ fontSize: '13px', color: colors.gray, fontStyle: 'italic', margin: 0 }}>
+                              {selectedEvent.content.visual_concept.color_palette?.rationale}
+                            </p>
+                          </div>
+
+                          {/* Typography */}
+                          <div style={{ marginBottom: '20px', backgroundColor: 'white', padding: '16px', borderRadius: '8px', border: '1px solid #E5E7EB' }}>
+                            <h4 style={{ fontSize: '14px', fontWeight: '700', color: colors.primaryDark, marginBottom: '12px' }}>🔤 Typography</h4>
+                            <div style={{ marginBottom: '12px' }}>
+                              <div style={{ fontSize: '13px', fontWeight: '600', color: colors.grayDark }}>Headline:</div>
+                              <div style={{ fontSize: '14px', color: '#1F2937' }}>
+                                {selectedEvent.content.visual_concept.typography?.headline_font} - {selectedEvent.content.visual_concept.typography?.headline_style}
+                              </div>
+                            </div>
+                            <div style={{ marginBottom: '12px' }}>
+                              <div style={{ fontSize: '13px', fontWeight: '600', color: colors.grayDark }}>Body:</div>
+                              <div style={{ fontSize: '14px', color: '#1F2937' }}>
+                                {selectedEvent.content.visual_concept.typography?.body_font} - {selectedEvent.content.visual_concept.typography?.body_style}
+                              </div>
+                            </div>
+                            <div>
+                              <div style={{ fontSize: '13px', fontWeight: '600', color: colors.grayDark }}>Hierarchy:</div>
+                              <div style={{ fontSize: '13px', color: colors.gray, fontStyle: 'italic' }}>
+                                {selectedEvent.content.visual_concept.typography?.hierarchy}
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Visual Elements */}
+                          {selectedEvent.content.visual_concept.visual_elements && selectedEvent.content.visual_concept.visual_elements.length > 0 && (
+                            <div style={{ marginBottom: '20px', backgroundColor: 'white', padding: '16px', borderRadius: '8px', border: '1px solid #E5E7EB' }}>
+                              <h4 style={{ fontSize: '14px', fontWeight: '700', color: colors.primaryDark, marginBottom: '12px' }}>✨ Visual Elements</h4>
+                              {selectedEvent.content.visual_concept.visual_elements.map((element: any, idx: number) => (
+                                <div key={idx} style={{ marginBottom: '12px', paddingBottom: '12px', borderBottom: idx < selectedEvent.content.visual_concept.visual_elements.length - 1 ? '1px solid #E5E7EB' : 'none' }}>
+                                  <div style={{ fontSize: '13px', fontWeight: '600', color: colors.primary, textTransform: 'capitalize' }}>
+                                    {element.type?.replace(/_/g, ' ')}
+                                  </div>
+                                  <div style={{ fontSize: '13px', color: '#1F2937', marginTop: '4px' }}>{element.description}</div>
+                                  <div style={{ fontSize: '12px', color: colors.gray, marginTop: '4px' }}>
+                                    <strong>Placement:</strong> {element.placement}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+
+                          {/* Imagery Style */}
+                          {selectedEvent.content.visual_concept.imagery && (
+                            <div style={{ marginBottom: '20px', backgroundColor: 'white', padding: '16px', borderRadius: '8px', border: '1px solid #E5E7EB' }}>
+                              <h4 style={{ fontSize: '14px', fontWeight: '700', color: colors.primaryDark, marginBottom: '12px' }}>📸 Imagery & Mood</h4>
+                              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '8px' }}>
+                                <div>
+                                  <div style={{ fontSize: '12px', fontWeight: '600', color: colors.grayDark }}>Style:</div>
+                                  <div style={{ fontSize: '13px', color: '#1F2937', textTransform: 'capitalize' }}>{selectedEvent.content.visual_concept.imagery.style?.replace(/_/g, ' ')}</div>
+                                </div>
+                                <div>
+                                  <div style={{ fontSize: '12px', fontWeight: '600', color: colors.grayDark }}>Mood:</div>
+                                  <div style={{ fontSize: '13px', color: '#1F2937' }}>{selectedEvent.content.visual_concept.imagery.mood}</div>
+                                </div>
+                              </div>
+                              <div style={{ marginBottom: '8px' }}>
+                                <div style={{ fontSize: '12px', fontWeight: '600', color: colors.grayDark }}>Subject:</div>
+                                <div style={{ fontSize: '13px', color: '#1F2937' }}>{selectedEvent.content.visual_concept.imagery.subject}</div>
+                              </div>
+                              <div style={{ marginBottom: '8px' }}>
+                                <div style={{ fontSize: '12px', fontWeight: '600', color: colors.grayDark }}>Treatment:</div>
+                                <div style={{ fontSize: '13px', color: '#1F2937' }}>{selectedEvent.content.visual_concept.imagery.treatment}</div>
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Design Trends */}
+                          {selectedEvent.content.visual_concept.trend_application && (
+                            <div style={{ marginBottom: '20px', backgroundColor: 'white', padding: '16px', borderRadius: '8px', border: '1px solid #E5E7EB' }}>
+                              <h4 style={{ fontSize: '14px', fontWeight: '700', color: colors.primaryDark, marginBottom: '12px' }}>🔥 2025/2026 Design Trends Applied</h4>
+                              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '12px' }}>
+                                {selectedEvent.content.visual_concept.trend_application.current_trends?.map((trend: string, idx: number) => (
+                                  <span key={idx} style={{
+                                    backgroundColor: colors.primaryLight + '20',
+                                    color: colors.primaryDark,
+                                    padding: '6px 12px',
+                                    borderRadius: '6px',
+                                    fontSize: '12px',
+                                    fontWeight: '600',
+                                    textTransform: 'capitalize'
+                                  }}>
+                                    {trend.replace(/_/g, ' ')}
+                                  </span>
+                                ))}
+                              </div>
+                              <p style={{ fontSize: '13px', color: colors.gray, margin: 0 }}>
+                                {selectedEvent.content.visual_concept.trend_application.how_applied}
+                              </p>
+                            </div>
+                          )}
+
+                          {/* AI Image Generation Prompt */}
+                          {selectedEvent.content.visual_concept.image_generation_prompt && (
+                            <div style={{ marginBottom: '20px', backgroundColor: colors.bgLight, padding: '16px', borderRadius: '8px', border: '2px dashed ' + colors.primary }}>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                                <h4 style={{ fontSize: '14px', fontWeight: '700', color: colors.primaryDark, margin: 0 }}>🤖 AI Image Generation Prompt</h4>
+                                <button
+                                  onClick={() => copyToClipboard(selectedEvent.content.visual_concept.image_generation_prompt)}
+                                  style={{ backgroundColor: colors.primaryDark, color: 'white', padding: '6px 12px', border: 'none', borderRadius: '6px', fontSize: '11px', fontWeight: '600', cursor: 'pointer' }}
+                                >
+                                  Copy Prompt
+                                </button>
+                              </div>
+                              <p style={{ fontSize: '13px', color: '#1F2937', margin: 0, lineHeight: '1.6' }}>
+                                {selectedEvent.content.visual_concept.image_generation_prompt}
+                              </p>
+                              <p style={{ fontSize: '11px', color: colors.gray, marginTop: '8px', marginBottom: 0 }}>
+                                💡 Use this prompt with DALL-E, Midjourney, or Stable Diffusion to generate the visual
+                              </p>
+                            </div>
+                          )}
+
+                          {/* Industry Alignment */}
+                          {selectedEvent.content.visual_concept.industry_alignment && (
+                            <div style={{ backgroundColor: colors.primary + '10', padding: '16px', borderRadius: '8px', border: '1px solid ' + colors.primary }}>
+                              <h4 style={{ fontSize: '14px', fontWeight: '700', color: colors.primaryDark, marginBottom: '12px' }}>🎯 Industry Alignment & Differentiation</h4>
+                              <div style={{ marginBottom: '10px' }}>
+                                <div style={{ fontSize: '12px', fontWeight: '600', color: colors.grayDark }}>Visual Cues:</div>
+                                <div style={{ fontSize: '13px', color: '#1F2937' }}>{selectedEvent.content.visual_concept.industry_alignment.visual_cues}</div>
+                              </div>
+                              <div>
+                                <div style={{ fontSize: '12px', fontWeight: '600', color: colors.grayDark }}>Competitive Edge:</div>
+                                <div style={{ fontSize: '13px', color: '#1F2937' }}>{selectedEvent.content.visual_concept.industry_alignment.competitor_differentiation}</div>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* LINKEDIN */}
+                  {selectedEvent.channel === 'LinkedIn' && (
+                    <div>
+                      <div style={{ marginBottom: '24px' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                          <h3 style={{ fontSize: '16px', fontWeight: '700', color: '#374151', margin: 0 }}>💼 LinkedIn Post (Ready to Post)</h3>
+                          <button
+                            onClick={() => copyToClipboard(selectedEvent.content.post_text + (selectedEvent.content.hashtags ? '\n\n' + selectedEvent.content.hashtags.map((t: string) => '#' + t).join(' ') : ''))}
+                            style={{ backgroundColor: colors.primary, color: 'white', padding: '8px 16px', border: 'none', borderRadius: '6px', fontSize: '13px', fontWeight: '600', cursor: 'pointer' }}
+                          >
+                            📋 Copy Full Post
+                          </button>
+                        </div>
+                        <div style={{ backgroundColor: '#F9FAFB', padding: '20px', borderRadius: '8px', fontSize: '15px', lineHeight: '1.7', color: '#1F2937', whiteSpace: 'pre-wrap', fontFamily: 'system-ui', border: '2px solid #E5E7EB' }}>
+                          {selectedEvent.content.post_text}
+                          {selectedEvent.content.hashtags && (
+                            <div style={{ marginTop: '16px', color: colors.primary, fontWeight: '500' }}>
+                              {selectedEvent.content.hashtags.map((tag: string) => '#' + tag).join(' ')}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* TWITTER/X */}
+                  {(selectedEvent.channel === 'Twitter/X' || selectedEvent.channel === 'Twitter') && (
+                    <div>
+                      {selectedEvent.content.tweets ? (
+                        // Thread
+                        <div style={{ marginBottom: '24px' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                            <h3 style={{ fontSize: '16px', fontWeight: '700', color: '#374151', margin: 0 }}>🧵 Twitter Thread (Ready to Post)</h3>
+                            <button
+                              onClick={() => copyToClipboard(selectedEvent.content.tweets.join('\n\n'))}
+                              style={{ backgroundColor: colors.primary, color: 'white', padding: '8px 16px', border: 'none', borderRadius: '6px', fontSize: '13px', fontWeight: '600', cursor: 'pointer' }}
+                            >
+                              📋 Copy All Tweets
+                            </button>
+                          </div>
+                          {selectedEvent.content.tweets.map((tweet: string, idx: number) => (
+                            <div key={idx} style={{ marginBottom: '16px' }}>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                                <span style={{ fontSize: '12px', fontWeight: '700', color: colors.gray }}>Tweet {idx + 1}/{selectedEvent.content.tweets.length}</span>
+                                <button
+                                  onClick={() => copyToClipboard(tweet)}
+                                  style={{ backgroundColor: colors.bgGray, color: colors.gray, padding: '4px 10px', border: 'none', borderRadius: '4px', fontSize: '11px', fontWeight: '600', cursor: 'pointer' }}
+                                >
+                                  Copy
+                                </button>
+                              </div>
+                              <div style={{ backgroundColor: '#F9FAFB', padding: '16px', borderRadius: '8px', fontSize: '15px', lineHeight: '1.6', color: '#1F2937', fontFamily: 'system-ui', border: '1px solid #E5E7EB' }}>
+                                {tweet}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        // Single Tweet
+                        <div style={{ marginBottom: '24px' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                            <h3 style={{ fontSize: '16px', fontWeight: '700', color: '#374151', margin: 0 }}>🐦 Tweet (Ready to Post)</h3>
+                            <button
+                              onClick={() => copyToClipboard(selectedEvent.content.tweet_text)}
+                              style={{ backgroundColor: colors.primary, color: 'white', padding: '8px 16px', border: 'none', borderRadius: '6px', fontSize: '13px', fontWeight: '600', cursor: 'pointer' }}
+                            >
+                              📋 Copy Tweet
+                            </button>
+                          </div>
+                          <div style={{ backgroundColor: '#F9FAFB', padding: '20px', borderRadius: '8px', fontSize: '15px', lineHeight: '1.6', color: '#1F2937', fontFamily: 'system-ui', border: '2px solid #E5E7EB' }}>
+                            {selectedEvent.content.tweet_text}
+                          </div>
+                          {selectedEvent.content.character_count && (
+                            <div style={{ marginTop: '8px', fontSize: '12px', color: colors.gray }}>
+                              Character count: {selectedEvent.content.character_count}/280
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* YOUTUBE */}
+                  {selectedEvent.channel === 'YouTube' && (
+                    <div>
+                      <div style={{ marginBottom: '24px' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                          <h3 style={{ fontSize: '16px', fontWeight: '700', color: '#374151', margin: 0 }}>▶️ Video Title</h3>
+                          <button
+                            onClick={() => copyToClipboard(selectedEvent.content.video_title)}
+                            style={{ backgroundColor: colors.primary, color: 'white', padding: '6px 12px', border: 'none', borderRadius: '6px', fontSize: '12px', fontWeight: '600', cursor: 'pointer' }}
+                          >
+                            Copy
+                          </button>
+                        </div>
+                        <div style={{ backgroundColor: '#F9FAFB', padding: '16px', borderRadius: '8px', fontSize: '15px', fontWeight: '600', color: '#1F2937', border: '2px solid #E5E7EB' }}>
+                          {selectedEvent.content.video_title}
+                        </div>
+                      </div>
+                      
+                      {selectedEvent.content.video_description && (
+                        <div style={{ marginBottom: '24px' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                            <h3 style={{ fontSize: '16px', fontWeight: '700', color: '#374151', margin: 0 }}>📝 Description</h3>
+                            <button
+                              onClick={() => copyToClipboard(selectedEvent.content.video_description)}
+                              style={{ backgroundColor: colors.primary, color: 'white', padding: '6px 12px', border: 'none', borderRadius: '6px', fontSize: '12px', fontWeight: '600', cursor: 'pointer' }}
+                            >
+                              Copy
+                            </button>
+                          </div>
+                          <div style={{ backgroundColor: '#F9FAFB', padding: '16px', borderRadius: '8px', fontSize: '14px', lineHeight: '1.7', color: '#1F2937', whiteSpace: 'pre-wrap', border: '1px solid #E5E7EB', maxHeight: '300px', overflow: 'auto' }}>
+                            {selectedEvent.content.video_description}
+                          </div>
+                        </div>
+                      )}
+
+                      {(selectedEvent.content.hook_script || selectedEvent.content.script) && (
+                        <div style={{ marginBottom: '24px' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                            <h3 style={{ fontSize: '16px', fontWeight: '700', color: '#374151', margin: 0 }}>🎥 Script</h3>
+                            <button
+                              onClick={() => copyToClipboard(selectedEvent.content.hook_script || selectedEvent.content.script)}
+                              style={{ backgroundColor: colors.primary, color: 'white', padding: '6px 12px', border: 'none', borderRadius: '6px', fontSize: '12px', fontWeight: '600', cursor: 'pointer' }}
+                            >
+                              Copy
+                            </button>
+                          </div>
+                          <div style={{ backgroundColor: '#F9FAFB', padding: '16px', borderRadius: '8px', fontSize: '14px', lineHeight: '1.7', color: '#1F2937', whiteSpace: 'pre-wrap', border: '1px solid #E5E7EB', maxHeight: '400px', overflow: 'auto' }}>
+                            {selectedEvent.content.hook_script || selectedEvent.content.script}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* BLOG */}
+                  {selectedEvent.channel === 'Blog' && (
+                    <div>
+                      <div style={{ marginBottom: '24px' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                          <h3 style={{ fontSize: '16px', fontWeight: '700', color: '#374151', margin: 0 }}>📝 Blog Title</h3>
+                          <button
+                            onClick={() => copyToClipboard(selectedEvent.content.blog_title)}
+                            style={{ backgroundColor: colors.primary, color: 'white', padding: '6px 12px', border: 'none', borderRadius: '6px', fontSize: '12px', fontWeight: '600', cursor: 'pointer' }}
+                          >
+                            Copy
+                          </button>
+                        </div>
+                        <div style={{ backgroundColor: '#F9FAFB', padding: '16px', borderRadius: '8px', fontSize: '18px', fontWeight: '700', color: '#1F2937', border: '2px solid #E5E7EB' }}>
+                          {selectedEvent.content.blog_title}
+                        </div>
+                      </div>
+
+                      {selectedEvent.content.full_article && (
+                        <div style={{ marginBottom: '24px' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                            <h3 style={{ fontSize: '16px', fontWeight: '700', color: '#374151', margin: 0 }}>✍️ Full Article (Ready to Publish)</h3>
+                            <button
+                              onClick={() => copyToClipboard(selectedEvent.content.full_article)}
+                              style={{ backgroundColor: colors.primary, color: 'white', padding: '8px 16px', border: 'none', borderRadius: '6px', fontSize: '13px', fontWeight: '600', cursor: 'pointer' }}
+                            >
+                              📋 Copy Article
+                            </button>
+                          </div>
+                          <div style={{ backgroundColor: '#F9FAFB', padding: '20px', borderRadius: '8px', fontSize: '15px', lineHeight: '1.8', color: '#1F2937', whiteSpace: 'pre-wrap', border: '1px solid #E5E7EB', maxHeight: '500px', overflow: 'auto' }}>
+                            {selectedEvent.content.full_article}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* EMAIL */}
+                  {(selectedEvent.channel === 'Email Newsletter' || selectedEvent.channel === 'Email') && (
+                    <div>
+                      <div style={{ marginBottom: '24px' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                          <h3 style={{ fontSize: '16px', fontWeight: '700', color: '#374151', margin: 0 }}>📧 Subject Line</h3>
+                          <button
+                            onClick={() => copyToClipboard(selectedEvent.content.subject_line)}
+                            style={{ backgroundColor: colors.primary, color: 'white', padding: '6px 12px', border: 'none', borderRadius: '6px', fontSize: '12px', fontWeight: '600', cursor: 'pointer' }}
+                          >
+                            Copy
+                          </button>
+                        </div>
+                        <div style={{ backgroundColor: '#F9FAFB', padding: '16px', borderRadius: '8px', fontSize: '16px', fontWeight: '600', color: '#1F2937', border: '2px solid #E5E7EB' }}>
+                          {selectedEvent.content.subject_line}
+                        </div>
+                      </div>
+
+                      {selectedEvent.content.preview_text && (
+                        <div style={{ marginBottom: '24px' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                            <h3 style={{ fontSize: '16px', fontWeight: '700', color: '#374151', margin: 0 }}>👁️ Preview Text</h3>
+                            <button
+                              onClick={() => copyToClipboard(selectedEvent.content.preview_text)}
+                              style={{ backgroundColor: colors.primary, color: 'white', padding: '6px 12px', border: 'none', borderRadius: '6px', fontSize: '12px', fontWeight: '600', cursor: 'pointer' }}
+                            >
+                              Copy
+                            </button>
+                          </div>
+                          <div style={{ backgroundColor: '#F9FAFB', padding: '12px', borderRadius: '8px', fontSize: '14px', color: colors.gray, border: '1px solid #E5E7EB' }}>
+                            {selectedEvent.content.preview_text}
+                          </div>
+                        </div>
+                      )}
+
+                      {selectedEvent.content.email_body && (
+                        <div style={{ marginBottom: '24px' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                            <h3 style={{ fontSize: '16px', fontWeight: '700', color: '#374151', margin: 0 }}>✍️ Email Body (Ready to Send)</h3>
+                            <button
+                              onClick={() => copyToClipboard(selectedEvent.content.email_body)}
+                              style={{ backgroundColor: colors.primary, color: 'white', padding: '8px 16px', border: 'none', borderRadius: '6px', fontSize: '13px', fontWeight: '600', cursor: 'pointer' }}
+                            >
+                              📋 Copy Email
+                            </button>
+                          </div>
+                          <div style={{ backgroundColor: '#F9FAFB', padding: '20px', borderRadius: '8px', fontSize: '15px', lineHeight: '1.8', color: '#1F2937', whiteSpace: 'pre-wrap', border: '1px solid #E5E7EB', maxHeight: '500px', overflow: 'auto' }}>
+                            {selectedEvent.content.email_body}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div style={{ textAlign: 'center', padding: '40px', color: '#9CA3AF' }}>
+                  <div style={{ fontSize: '48px', marginBottom: '16px' }}>📄</div>
+                  <p style={{ fontSize: '16px', fontWeight: '600' }}>No content available yet</p>
+                  <p style={{ fontSize: '14px' }}>Generate content to see it here</p>
+                </div>
+              )}
+            </div>
+            
+            {/* Modal Footer */}
+            <div style={{
+              padding: '16px 24px',
+              borderTop: '1px solid #E5E7EB',
+              display: 'flex',
+              justifyContent: 'flex-end',
+              gap: '12px'
+            }}>
+              <button
+                onClick={() => setShowContentModal(false)}
+                style={{
+                  backgroundColor: '#F3F4F6',
+                  color: '#4B5563',
+                  padding: '8px 20px',
+                  border: 'none',
+                  borderRadius: '8px',
+                  fontSize: '14px',
+                  fontWeight: '600',
+                  cursor: 'pointer'
+                }}
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default MasterContentCalendar;
