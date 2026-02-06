@@ -44,7 +44,7 @@ export interface ProductSnapshot {
   website_scraped_data?: any; // Scraped website content for enhanced context
 }
 
-export type AgentStatus = 'idle' | 'running' | 'completed' | 'error';
+export type AgentStatus = 'idle' | 'running' | 'completed' | 'error' | 'pending';
 
 export interface AgentProgress {
   id: string;

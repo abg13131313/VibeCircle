@@ -67,12 +67,31 @@ export async function generateRealAIImage(
     
     const result = await response.json();
     console.log('📊 Response received:', result);
-    
-    // Extract image from response
-    // Note: Gemini text model doesn't generate images, it generates text responses
-    // We need to use this as a fallback indicator
-    throw new Error('Gemini text model cannot generate images directly');
-    
+
+    // Extract image data from the response
+    const candidates = result.candidates;
+    if (candidates && candidates.length > 0) {
+      const parts = candidates[0].content?.parts;
+      if (parts) {
+        for (const part of parts) {
+          if (part.inlineData?.mimeType?.startsWith('image/')) {
+            const base64Data = part.inlineData.data;
+            const mimeType = part.inlineData.mimeType;
+            const imageUrl = `data:${mimeType};base64,${base64Data}`;
+            return {
+              imageUrl,
+              requestId: `gemini-${Date.now()}`,
+              service: 'gemini' as const,
+              prompt_used: fullPrompt
+            };
+          }
+        }
+      }
+    }
+
+    // If no image was found in the response, throw a descriptive error
+    throw new Error('Gemini response did not contain image data');
+
   } catch (error: any) {
     console.error('❌ Gemini generation failed:', error?.message);
     throw error;
