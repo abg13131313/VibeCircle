@@ -120,13 +120,27 @@ function AppContent({ initialView = 'brand_selection' }: AppContentProps) {
     console.log('🎯 =================================');
   }, []);
   
+  // Guard ref to prevent re-loading campaign when orchestration is already running
+  const orchestrationRunningRef = useRef(false);
+  const campaignLoadedRef = useRef<string | null>(null);
+
   // Load campaign from URL params on mount
   useEffect(() => {
     if (params.campaignId && params.brandId) {
+      // Prevent re-loading the same campaign (avoids loop when navigateToView changes URL)
+      if (campaignLoadedRef.current === params.campaignId) {
+        console.log('🔗 Campaign already loaded, skipping reload:', params.campaignId);
+        return;
+      }
+      if (orchestrationRunningRef.current) {
+        console.log('🔗 Orchestration already running, skipping reload');
+        return;
+      }
       console.log('🔗 Loading from URL - Brand:', params.brandId, 'Campaign:', params.campaignId);
       setSelectedBrandId(params.brandId);
       setCurrentStrategyId(params.campaignId);
-      
+      campaignLoadedRef.current = params.campaignId;
+
       // Load campaign data
       loadExistingCampaign(params.campaignId);
     } else if (params.brandId) {
@@ -821,7 +835,13 @@ Full content is now available in the dashboard.`);
       
       setSharedState(loadedState);
       stateRef.current = loadedState;
-      
+
+      // CRITICAL: Set lastInputData from DB so processing page can use it
+      if (campaign.user_input) {
+        console.log('📋 Setting lastInputData from saved campaign user_input');
+        setLastInputData(campaign.user_input);
+      }
+
       // Check if campaign has generated content in Supabase
       let hasGeneratedContent = false;
       try {
@@ -872,9 +892,18 @@ Full content is now available in the dashboard.`);
       } else if (campaign.phase_1_outputs && Object.keys(campaign.phase_1_outputs).length > 0) {
         console.log('📊 Phase 1 completed, showing research checkpoint');
         navigateToView('checkpoint');
-      } else {
-        console.log('📝 Campaign in progress, showing processing');
+      } else if (campaign.user_input) {
+        console.log('📝 Campaign has user_input but no phase outputs - auto-resuming orchestration');
+        // Navigate to processing and auto-start with saved user_input
         navigateToView('processing');
+        // Use setTimeout to allow state to settle before starting orchestration
+        setTimeout(() => {
+          console.log('🚀 Auto-starting orchestration with saved user_input');
+          resumeOrchestration(campaign.user_input, campaignId);
+        }, 500);
+      } else {
+        console.log('📝 Campaign has no data, redirecting to input form');
+        navigateToView('input');
       }
     } catch (error) {
       console.error('❌ Failed to load campaign:', error);
@@ -882,7 +911,58 @@ Full content is now available in the dashboard.`);
     }
   };
 
+  // Resume orchestration for an existing campaign (loaded from DB)
+  const resumeOrchestration = async (input: UserInput, existingStrategyId: string) => {
+    if (orchestrationRunningRef.current) {
+      console.log('[TERMINAL] ⚠️ Orchestration already running, skipping resume');
+      return;
+    }
+    orchestrationRunningRef.current = true;
+    console.log('[TERMINAL] 🔄 Resuming orchestration for existing campaign:', existingStrategyId);
+    console.log('[TERMINAL] 📋 Using saved user_input:', input.brand_name || input.product?.name);
+
+    // Use the existing strategy ID - do NOT create a new one
+    const strategyIdRef = existingStrategyId;
+    setCurrentStrategyId(existingStrategyId);
+
+    // Store input data for potential retry
+    setLastInputData(input);
+
+    // Don't navigate again - we're already on processing page
+    const state: SharedState = {
+      user_input: input,
+      product_snapshot: null,
+      phase_1_outputs: {},
+      phase_2_outputs: {},
+      phase_3_outputs: {},
+      final_plan: null
+    };
+    setSharedState(state);
+
+    try {
+      // Update existing strategy status to in_progress
+      console.log('💾 Updating existing strategy status to in_progress...');
+      await db.strategies.update(existingStrategyId, {
+        status: 'in_progress'
+      });
+
+      // Run the same orchestration pipeline as startOrchestration
+      await runOrchestrationPipeline(input, state, strategyIdRef);
+    } catch (error: any) {
+      console.error('❌ Resume orchestration failed:', error);
+      setErrorMessage(error?.message || "Orchestration failed.");
+      navigateToView('error');
+    } finally {
+      orchestrationRunningRef.current = false;
+    }
+  };
+
   const startOrchestration = async (input: UserInput) => {
+    if (orchestrationRunningRef.current) {
+      console.log('[TERMINAL] ⚠️ Orchestration already running, skipping start');
+      return;
+    }
+    orchestrationRunningRef.current = true;
     console.log('[TERMINAL] 🚀 Starting orchestration for:', input.brand_name || input.product?.name);
 
     // Local variable to avoid stale closure on currentStrategyId state
@@ -890,7 +970,7 @@ Full content is now available in the dashboard.`);
 
     // Store input data for potential retry
     setLastInputData(input);
-    
+
     navigateToView('processing');
     const state: SharedState = {
       user_input: input,
@@ -906,9 +986,9 @@ Full content is now available in the dashboard.`);
       // Create strategy in Supabase if brand is selected
       if (selectedBrandId) {
         console.log('💾 Creating strategy in Supabase for brand:', selectedBrandName);
-        
+
         const campaignName = input.campaign_name || input.product?.name || selectedBrandName || 'New Campaign';
-        
+
         const newStrategy = await db.strategies.create({
           brand_id: selectedBrandId,
           strategy_name: campaignName,
@@ -919,29 +999,47 @@ Full content is now available in the dashboard.`);
           phase_3_outputs: {}
           // created_by: ANONYMOUS_USER_ID  // Commented out - let it be NULL
         });
-        
+
         setCurrentStrategyId(newStrategy.id);
         strategyIdRef = newStrategy.id;
         console.log('✅ Strategy created with ID:', newStrategy.id, 'Name:', campaignName);
       }
-      
+
+      // Run the shared orchestration pipeline
+      await runOrchestrationPipeline(input, state, strategyIdRef);
+    } catch (error: any) {
+      console.error('❌ Agent failed:', error);
+      console.error('Error details:', {
+        message: error.message,
+        stack: error.stack,
+        name: error.name
+      });
+      setErrorMessage(error?.message || "Market research orchestration failed.");
+      navigateToView('error');
+    } finally {
+      orchestrationRunningRef.current = false;
+    }
+  };
+
+  // Shared orchestration pipeline used by both startOrchestration and resumeOrchestration
+  const runOrchestrationPipeline = async (input: UserInput, state: SharedState, strategyIdRef: string | null) => {
       // STEP 1: Scrape website if URL provided
       console.log('🌍 ============================================');
       console.log('🌍 STEP 1: WEBSITE SCRAPING');
       console.log('🌍 ============================================');
-      
+
       let scrapedData = null;
       let websiteWarning = null;
-      
+
       if (input.product?.url && input.product.url.trim() !== '') {
         console.log('🌐 Website URL provided:', input.product.url);
         console.log('🔍 Starting website scraping...');
-        
+
         updateAgent(AgentID.ORCHESTRATOR, { status: 'running', output: 'Scraping website for product information...' });
-        
+
         try {
           scrapedData = await scrapeWebsite(input.product.url);
-          
+
           if (scrapedData.success) {
             console.log('✅ Website scraped successfully!');
             console.log('📊 Extracted data:');
@@ -949,52 +1047,52 @@ Full content is now available in the dashboard.`);
             console.log('  - Value propositions:', scrapedData.extracted_info.value_propositions.length);
             console.log('  - USPs:', scrapedData.extracted_info.unique_selling_points.length);
             console.log('  - Target audience hints:', scrapedData.extracted_info.target_audience_hints.length);
-            
+
             // Show success message in UI
-            updateAgent(AgentID.ORCHESTRATOR, { 
-              status: 'running', 
-              output: '✅ Website scraped successfully! Enhanced context available.' 
+            updateAgent(AgentID.ORCHESTRATOR, {
+              status: 'running',
+              output: '✅ Website scraped successfully! Enhanced context available.'
             });
           } else {
             console.warn('⚠️ Website scraping failed:', scrapedData.error);
             websiteWarning = scrapedData.warning || 'Website could not be scraped';
-            
+
             // Show warning in UI
-            updateAgent(AgentID.ORCHESTRATOR, { 
-              status: 'running', 
-              output: `⚠️ ${websiteWarning}. Proceeding with manual input...` 
+            updateAgent(AgentID.ORCHESTRATOR, {
+              status: 'running',
+              output: `⚠️ ${websiteWarning}. Proceeding with manual input...`
             });
           }
         } catch (error) {
           console.error('❌ Website scraping error:', error);
           websiteWarning = 'Website scraping encountered an error';
-          
-          updateAgent(AgentID.ORCHESTRATOR, { 
-            status: 'running', 
-            output: '⚠️ Website scraping failed. Proceeding with manual input...' 
+
+          updateAgent(AgentID.ORCHESTRATOR, {
+            status: 'running',
+            output: '⚠️ Website scraping failed. Proceeding with manual input...'
           });
         }
-        
+
         // Small delay to show scraping status
         await sleep(1000);
       } else {
         console.log('⚠️ No website URL provided');
         websiteWarning = 'No website URL provided';
-        updateAgent(AgentID.ORCHESTRATOR, { 
-          status: 'running', 
-          output: '⚠️ No website URL provided. Using manual input only...' 
+        updateAgent(AgentID.ORCHESTRATOR, {
+          status: 'running',
+          output: '⚠️ No website URL provided. Using manual input only...'
         });
         await sleep(1000);
       }
-      
+
       // STEP 2: Run Orchestrator with enhanced context
       console.log('🚀 ============================================');
       console.log('🚀 STEP 2: ORCHESTRATOR AGENT');
       console.log('🚀 ============================================');
       console.log('🚀 Starting Orchestrator with enhanced context...');
-      
+
       updateAgent(AgentID.ORCHESTRATOR, { status: 'running', output: 'Analyzing product and creating snapshot...' });
-      
+
       // Create enhanced input for orchestrator
       const enhancedInput = {
         ...input,
@@ -1002,24 +1100,24 @@ Full content is now available in the dashboard.`);
         website_scraping_status: scrapedData?.success ? 'success' : 'failed',
         website_warning: websiteWarning
       };
-      
+
       // Update state with enhanced input
       state.user_input = enhancedInput;
-      
+
       const snapshot: ProductSnapshot = await runAgent(AgentID.ORCHESTRATOR, state);
-      
+
       // Attach scraped data to snapshot for use by other agents
       if (scrapedData) {
         snapshot.website_scraped_data = scrapedData;
       }
-      
+
       state.product_snapshot = snapshot;
       setSharedState({ ...state });
       updateAgent(AgentID.ORCHESTRATOR, { status: 'completed', output: snapshot });
       console.log('✅ Orchestrator completed with', scrapedData?.success ? 'enhanced website context' : 'manual input only');
 
       const phase1Ids = [AgentID.MARKET_INTEL, AgentID.COMPETITOR_ANALYSIS, AgentID.AUDIENCE_DISCOVERY, AgentID.CHANNEL_INTEL, AgentID.TREND_DETECTION];
-      
+
       // Start them with a 2-second stagger to avoid RPM limits
       const p1Promises = phase1Ids.map(async (id, index) => {
         await sleep(index * 2000); // 0s, 2s, 4s, 6s, 8s stagger
@@ -1049,7 +1147,7 @@ Full content is now available in the dashboard.`);
       });
       setSharedState({ ...state });
       setCurrentPhase('phase1');
-      
+
       // Update strategy in Supabase after Phase 1
       if (strategyIdRef) {
         console.log('💾 Updating strategy with Phase 1 outputs...');
@@ -1058,23 +1156,12 @@ Full content is now available in the dashboard.`);
         });
         console.log('✅ Strategy updated with Phase 1 data');
       }
-      
+
       const renderSuccess = await triggerUIRender(state.phase_1_outputs, "Phase 1 Research Summary Checkpoint");
       if (!renderSuccess) {
         console.log('Proceeding to checkpoint without rendered HTML');
       }
       navigateToView('checkpoint');
-
-    } catch (error: any) {
-      console.error('❌ Agent failed:', error);
-      console.error('Error details:', {
-        message: error.message,
-        stack: error.stack,
-        name: error.name
-      });
-      setErrorMessage(error?.message || "Market research orchestration failed.");
-      navigateToView('error');
-    }
   };
 
   return (
@@ -1202,9 +1289,15 @@ Full content is now available in the dashboard.`);
               <button
                 onClick={async () => {
                   console.log('[TERMINAL] 🚀 START PROCESSING NOW button clicked!');
-                  if (lastInputData) {
-                    console.log('[TERMINAL] 📋 Using saved data:', lastInputData.brand_name);
-                    await startOrchestration(lastInputData);
+                  const inputData = lastInputData || sharedState.user_input;
+                  if (inputData) {
+                    console.log('[TERMINAL] 📋 Using data:', inputData.brand_name || inputData.product?.name);
+                    if (currentStrategyId && !lastInputData) {
+                      // Existing campaign loaded from DB - resume, don't create new
+                      await resumeOrchestration(inputData, currentStrategyId);
+                    } else {
+                      await startOrchestration(inputData);
+                    }
                   } else {
                     console.error('[TERMINAL] ❌ No saved data - redirecting to form');
                     alert('Please fill in the form first.');
@@ -1231,16 +1324,23 @@ Full content is now available in the dashboard.`);
                 <h2 className="text-3xl font-bold text-slate-900">Agent Brain Active</h2>
                 <p className="text-slate-500">Collaborating across specialized agents.</p>
               </div>
-              <ProgressTracker 
-                agents={agents} 
+              <ProgressTracker
+                agents={agents}
                 onRetry={() => {
                   console.log('[TERMINAL] 🔄 Restart button clicked - Restarting orchestration...');
+                  // Reset orchestration running flag so retry can proceed
+                  orchestrationRunningRef.current = false;
                   // Reset agents to pending state
                   setAgents(agents.map(agent => ({ ...agent, status: 'pending' })));
-                  // Restart orchestration with last input data
-                  if (lastInputData) {
-                    console.log('[TERMINAL] 📋 Reusing input data:', lastInputData.brand_name);
-                    startOrchestration(lastInputData);
+                  // Restart orchestration with last input data or sharedState
+                  const inputData = lastInputData || sharedState.user_input;
+                  if (inputData) {
+                    console.log('[TERMINAL] 📋 Reusing input data:', inputData.brand_name || inputData.product?.name);
+                    if (currentStrategyId) {
+                      resumeOrchestration(inputData, currentStrategyId);
+                    } else {
+                      startOrchestration(inputData);
+                    }
                   } else {
                     console.error('[TERMINAL] ❌ No input data available for restart');
                     alert('Please go back and fill in the form again.');
