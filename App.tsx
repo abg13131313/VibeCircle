@@ -18,6 +18,7 @@ import BrandDashboard from './src/components/BrandDashboard';
 import { CampaignDashboard } from './components/CampaignDashboard';
 import { db } from './src/services/database';
 import { scrapeWebsite, formatScrapedDataForAI } from './services/websiteScraperService';
+import DOMPurify from 'dompurify';
 
 const INITIAL_AGENTS: AgentProgress[] = [
   { id: AgentID.ORCHESTRATOR, name: 'Orchestrator', phase: 0, status: 'idle' },
@@ -727,11 +728,11 @@ Full content is now available in the dashboard.`);
       
       try {
         const dayContent = await runAgent('SINGLE_DAY_CONTENT', {
-          ...sharedState,
+          ...stateRef.current,
           day_number: day,
           previous_days: completedDays,
-          selected_tone: sharedState.selected_tone,
-          final_plan: sharedState.final_plan
+          selected_tone: stateRef.current.selected_tone,
+          final_plan: stateRef.current.final_plan
         });
         
         completedDays.push(dayContent);
@@ -883,7 +884,10 @@ Full content is now available in the dashboard.`);
 
   const startOrchestration = async (input: UserInput) => {
     console.log('[TERMINAL] 🚀 Starting orchestration for:', input.brand_name || input.product?.name);
-    
+
+    // Local variable to avoid stale closure on currentStrategyId state
+    let strategyIdRef: string | null = currentStrategyId;
+
     // Store input data for potential retry
     setLastInputData(input);
     
@@ -917,6 +921,7 @@ Full content is now available in the dashboard.`);
         });
         
         setCurrentStrategyId(newStrategy.id);
+        strategyIdRef = newStrategy.id;
         console.log('✅ Strategy created with ID:', newStrategy.id, 'Name:', campaignName);
       }
       
@@ -1046,9 +1051,9 @@ Full content is now available in the dashboard.`);
       setCurrentPhase('phase1');
       
       // Update strategy in Supabase after Phase 1
-      if (currentStrategyId) {
+      if (strategyIdRef) {
         console.log('💾 Updating strategy with Phase 1 outputs...');
-        await db.strategies.update(currentStrategyId, {
+        await db.strategies.update(strategyIdRef, {
           phase_1_outputs: state.phase_1_outputs
         });
         console.log('✅ Strategy updated with Phase 1 data');
@@ -1348,15 +1353,15 @@ Full content is now available in the dashboard.`);
                   borderRadius: '12px', 
                   boxShadow: '0 4px 6px rgba(0,0,0,0.1)' 
                 }}
-                dangerouslySetInnerHTML={{ __html: sharedState.rendered_html || '' }} 
+                dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(sharedState.rendered_html || '') }}
               />
             )}
           </div>
         )}
 
         {(view === 'tone_selection') && sharedState.rendered_html && (
-          <div className="max-w-6xl mx-auto bg-white rounded-3xl shadow-2xl overflow-hidden border border-slate-100 animate-in fade-in duration-500" 
-               dangerouslySetInnerHTML={{ __html: sharedState.rendered_html }} />
+          <div className="max-w-6xl mx-auto bg-white rounded-3xl shadow-2xl overflow-hidden border border-slate-100 animate-in fade-in duration-500"
+               dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(sharedState.rendered_html) }} />
         )}
 
         {view === 'content_preview' && (
@@ -1451,7 +1456,7 @@ Full content is now available in the dashboard.`);
                   borderRadius: '12px', 
                   boxShadow: '0 4px 6px rgba(0,0,0,0.1)' 
                 }}
-                dangerouslySetInnerHTML={{ __html: sharedState.rendered_html || '' }}
+                dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(sharedState.rendered_html || '') }}
                 onClick={(e) => {
                   // Prevent AI-generated buttons from auto-triggering callbacks
                   const target = e.target as HTMLElement;

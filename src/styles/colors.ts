@@ -49,6 +49,9 @@ export const colors = {
   phaseReview: '#4F46E5',      // Indigo 600
   phasePaused: '#9CA3AF',      // Gray 400
   phaseCompleted: '#4B5563',   // Gray 600
+
+  // Success Color
+  success: '#10B981',          // Emerald 500
 };
 
 // Helper functions
