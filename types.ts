@@ -33,6 +33,7 @@ export interface UserInput {
     active_channels?: string[];
     biggest_challenge?: string;
   };
+  monthly_budget?: number;
 }
 
 export interface ProductSnapshot {
@@ -346,6 +347,401 @@ export interface CampaignAdjustment {
   approved_by?: string;
   created_at: string;
   implemented_at?: string;
+}
+
+// ============================================
+// CONTENT EDITOR TYPES
+// ============================================
+
+export interface EditableContent {
+  id: string;
+  channel: string;
+  channel_type: string;
+  title: string;
+  body: string;
+  hashtags?: string[];
+  cta?: string;
+  media_description?: string;
+  status: 'draft' | 'review' | 'approved' | 'scheduled' | 'published';
+  variants?: ContentVariant[];
+  edit_history?: ContentEdit[];
+  seo_score?: number;
+  scheduled_for?: string;
+  published_at?: string;
+  metrics?: ContentMetrics;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ContentVariant {
+  id: string;
+  variant_label: string; // "A", "B", "C"
+  title: string;
+  body: string;
+  cta?: string;
+  is_winner?: boolean;
+  metrics?: ContentMetrics;
+}
+
+export interface ContentEdit {
+  timestamp: string;
+  field: string;
+  old_value: string;
+  new_value: string;
+  edited_by: string;
+}
+
+export interface ContentMetrics {
+  impressions: number;
+  reach: number;
+  engagement: number;
+  clicks: number;
+  shares: number;
+  saves: number;
+  comments: number;
+  engagement_rate: number;
+  ctr: number;
+}
+
+// ============================================
+// ANALYTICS TYPES
+// ============================================
+
+export interface AnalyticsSnapshot {
+  date: string;
+  impressions: number;
+  reach: number;
+  engagement: number;
+  clicks: number;
+  conversions: number;
+  followers_gained: number;
+  engagement_rate: number;
+  ctr: number;
+  cost_per_click?: number;
+  cost_per_conversion?: number;
+}
+
+export interface ChannelAnalytics {
+  channel: string;
+  followers: number;
+  followers_growth: number;
+  total_posts: number;
+  avg_engagement_rate: number;
+  top_performing_content?: string;
+  trend: 'up' | 'down' | 'stable';
+  daily_data: AnalyticsSnapshot[];
+}
+
+export interface CampaignAnalytics {
+  campaign_id: string;
+  overall_health: 'excellent' | 'good' | 'needs_attention' | 'critical';
+  total_impressions: number;
+  total_engagement: number;
+  total_clicks: number;
+  total_conversions: number;
+  total_spend: number;
+  roi: number;
+  channels: ChannelAnalytics[];
+  weekly_summaries: WeeklySummary[];
+}
+
+export interface WeeklySummary {
+  week: number;
+  start_date: string;
+  end_date: string;
+  highlights: string[];
+  concerns: string[];
+  recommendations: string[];
+  metrics: PhaseMetrics;
+}
+
+// ============================================
+// SEO TYPES
+// ============================================
+
+export interface SEOKeyword {
+  keyword: string;
+  search_volume: number;
+  difficulty: number; // 0-100
+  current_rank?: number;
+  trend: 'rising' | 'stable' | 'declining';
+  relevance_score: number; // 0-100
+  suggested_content?: string;
+}
+
+export interface SEOAudit {
+  url: string;
+  score: number; // 0-100
+  title_tag: { score: number; suggestion?: string };
+  meta_description: { score: number; suggestion?: string };
+  headings: { score: number; issues?: string[] };
+  content_length: { score: number; word_count: number };
+  keyword_density: { score: number; primary_keyword_count: number };
+  readability: { score: number; grade_level: string };
+  internal_links: number;
+  external_links: number;
+  images_with_alt: number;
+  images_without_alt: number;
+}
+
+export interface ContentSEOScore {
+  overall_score: number;
+  keyword_usage: number;
+  readability: number;
+  title_quality: number;
+  meta_description: number;
+  content_structure: number;
+  suggestions: string[];
+}
+
+// ============================================
+// BUDGET TYPES
+// ============================================
+
+export interface BudgetAllocation {
+  id: string;
+  channel: string;
+  allocated_amount: number;
+  spent_amount: number;
+  remaining: number;
+  percentage_of_total: number;
+  cpl?: number; // cost per lead
+  cpa?: number; // cost per acquisition
+  roas?: number; // return on ad spend
+}
+
+export interface BudgetPlan {
+  id: string;
+  campaign_id: string;
+  total_budget: number;
+  spent: number;
+  remaining: number;
+  currency: string;
+  period: 'monthly' | 'quarterly' | 'campaign';
+  allocations: BudgetAllocation[];
+  monthly_breakdown: MonthlyBudget[];
+}
+
+export interface MonthlyBudget {
+  month: string;
+  planned: number;
+  actual: number;
+  variance: number;
+  notes?: string;
+}
+
+export interface ExpenseEntry {
+  id: string;
+  date: string;
+  channel: string;
+  category: string;
+  amount: number;
+  description: string;
+  receipt_url?: string;
+  status: 'pending' | 'approved' | 'rejected';
+}
+
+// ============================================
+// LEADS / CRM TYPES
+// ============================================
+
+export interface Lead {
+  id: string;
+  name: string;
+  email: string;
+  company?: string;
+  source: string;
+  source_detail?: string; // which post/page/ad
+  score: number; // 0-100
+  status: 'new' | 'contacted' | 'qualified' | 'proposal' | 'won' | 'lost';
+  stage: 'awareness' | 'consideration' | 'decision';
+  tags: string[];
+  notes: string[];
+  interactions: LeadInteraction[];
+  estimated_value?: number;
+  created_at: string;
+  updated_at: string;
+  converted_at?: string;
+}
+
+export interface LeadInteraction {
+  id: string;
+  type: 'page_view' | 'form_submit' | 'email_open' | 'email_click' | 'content_download' | 'social_engage' | 'meeting' | 'call';
+  description: string;
+  timestamp: string;
+  metadata?: any;
+}
+
+export interface FunnelStage {
+  stage: string;
+  count: number;
+  conversion_rate: number;
+  avg_time_in_stage: number; // days
+  value: number;
+}
+
+// ============================================
+// COMPETITOR MONITORING TYPES
+// ============================================
+
+export interface CompetitorProfile {
+  id: string;
+  name: string;
+  website: string;
+  social_profiles: {
+    instagram?: string;
+    linkedin?: string;
+    twitter?: string;
+    youtube?: string;
+  };
+  description: string;
+  strengths: string[];
+  weaknesses: string[];
+  recent_moves: CompetitorActivity[];
+  social_stats: {
+    instagram_followers?: number;
+    linkedin_followers?: number;
+    twitter_followers?: number;
+    youtube_subscribers?: number;
+  };
+  content_frequency: {
+    posts_per_week: number;
+    platforms_active: string[];
+  };
+  last_updated: string;
+}
+
+export interface CompetitorActivity {
+  id: string;
+  competitor_id: string;
+  type: 'new_feature' | 'campaign' | 'pricing_change' | 'content' | 'partnership' | 'hiring' | 'funding';
+  title: string;
+  description: string;
+  impact: 'low' | 'medium' | 'high';
+  source_url?: string;
+  detected_at: string;
+  action_needed?: string;
+}
+
+// ============================================
+// SCHEDULING TYPES
+// ============================================
+
+export interface ScheduledPost {
+  id: string;
+  content_id: string;
+  channel: string;
+  scheduled_time: string;
+  timezone: string;
+  status: 'queued' | 'scheduled' | 'publishing' | 'published' | 'failed';
+  content_preview: string;
+  media_urls?: string[];
+  auto_publish: boolean;
+  published_url?: string;
+  error_message?: string;
+  engagement_prediction?: {
+    estimated_reach: number;
+    best_time_score: number;
+    audience_overlap: number;
+  };
+}
+
+export interface PublishingCalendar {
+  date: string;
+  posts: ScheduledPost[];
+  is_optimal_day: boolean;
+}
+
+// ============================================
+// COMMUNITY TYPES
+// ============================================
+
+export interface CommunityTask {
+  id: string;
+  platform: string;
+  task_type: 'respond_comment' | 'engage_post' | 'share_content' | 'join_discussion' | 'dm_outreach' | 'review_mention';
+  title: string;
+  description: string;
+  url?: string;
+  priority: 'low' | 'medium' | 'high';
+  suggested_response?: string;
+  status: 'pending' | 'in_progress' | 'completed' | 'skipped';
+  due_date?: string;
+  completed_at?: string;
+}
+
+export interface InfluencerProfile {
+  id: string;
+  name: string;
+  handle: string;
+  platform: string;
+  followers: number;
+  engagement_rate: number;
+  relevance_score: number;
+  niche: string;
+  contact_status: 'identified' | 'contacted' | 'responded' | 'collaborating' | 'declined';
+  outreach_template?: string;
+  notes?: string;
+}
+
+// ============================================
+// APPROVAL WORKFLOW TYPES
+// ============================================
+
+export interface ApprovalRequest {
+  id: string;
+  content_id: string;
+  content_type: string;
+  content_preview: {
+    title: string;
+    body: string;
+    channel: string;
+    media_description?: string;
+  };
+  requested_by: string;
+  assigned_to?: string;
+  status: 'pending' | 'approved' | 'rejected' | 'revision_requested';
+  priority: 'low' | 'normal' | 'high' | 'urgent';
+  feedback?: string;
+  revision_notes?: string;
+  created_at: string;
+  reviewed_at?: string;
+}
+
+// ============================================
+// WEEKLY REVIEW TYPES
+// ============================================
+
+export interface WeeklyReviewData {
+  week_number: number;
+  date_range: string;
+  overall_grade: 'A' | 'B' | 'C' | 'D' | 'F';
+  executive_summary: string;
+  wins: string[];
+  challenges: string[];
+  metrics_vs_targets: {
+    metric: string;
+    target: number;
+    actual: number;
+    status: 'exceeded' | 'met' | 'missed';
+  }[];
+  top_performing_content: {
+    title: string;
+    channel: string;
+    engagement: number;
+    why_it_worked: string;
+  }[];
+  recommendations_for_next_week: {
+    action: string;
+    priority: 'high' | 'medium' | 'low';
+    expected_impact: string;
+  }[];
+  budget_status: {
+    spent: number;
+    budget: number;
+    roi: number;
+  };
+  competitor_highlights: string[];
 }
 
 // ============================================

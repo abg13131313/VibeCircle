@@ -20,6 +20,17 @@ import { db } from './src/services/database';
 import { scrapeWebsite, formatScrapedDataForAI } from './services/websiteScraperService';
 import DOMPurify from 'dompurify';
 
+// New Marketing Command Center Components
+import ContentEditor from './components/ContentEditor';
+import AnalyticsDashboard from './components/AnalyticsDashboard';
+import SEOTools from './components/SEOTools';
+import BudgetManager from './components/BudgetManager';
+import LeadsCRM from './components/LeadsCRM';
+import CompetitorMonitor from './components/CompetitorMonitor';
+import SchedulingQueue from './components/SchedulingQueue';
+import CommunityHub from './components/CommunityHub';
+import WeeklyReview from './components/WeeklyReview';
+
 const INITIAL_AGENTS: AgentProgress[] = [
   { id: AgentID.ORCHESTRATOR, name: 'Orchestrator', phase: 0, status: 'idle' },
   { id: AgentID.MARKET_INTEL, name: 'Market Intelligence', phase: 1, status: 'idle' },
@@ -41,7 +52,23 @@ const INITIAL_AGENTS: AgentProgress[] = [
   { id: AgentID.PACKAGE_ASSEMBLER, name: 'Package Assembler', phase: 5, status: 'idle' },
 ];
 
-type FlowStep = 'brand_selection' | 'brand_dashboard' | 'input' | 'processing' | 'checkpoint' | 'tone_selection' | 'execution_generation' | 'generatingDaily' | 'content_preview' | 'roadmap_360' | 'master_calendar' | 'error';
+type FlowStep = 'brand_selection' | 'brand_dashboard' | 'input' | 'processing' | 'checkpoint' | 'tone_selection' | 'execution_generation' | 'generatingDaily' | 'content_preview' | 'roadmap_360' | 'master_calendar' | 'command_center' | 'error';
+
+type CommandCenterTab = 'dashboard' | 'calendar' | 'content_editor' | 'analytics' | 'seo' | 'budget' | 'leads' | 'competitors' | 'scheduling' | 'community' | 'weekly_review';
+
+const SIDEBAR_ITEMS: { id: CommandCenterTab; label: string; icon: string; section?: string }[] = [
+  { id: 'dashboard', label: 'Campaign HQ', icon: '&#127968;', section: 'OVERVIEW' },
+  { id: 'calendar', label: 'Content Calendar', icon: '&#128197;' },
+  { id: 'content_editor', label: 'Content Editor', icon: '&#9998;', section: 'CREATE' },
+  { id: 'scheduling', label: 'Scheduling Queue', icon: '&#128340;' },
+  { id: 'analytics', label: 'Analytics', icon: '&#128200;', section: 'MEASURE' },
+  { id: 'weekly_review', label: 'Weekly Review', icon: '&#128214;' },
+  { id: 'seo', label: 'SEO Tools', icon: '&#128269;', section: 'GROW' },
+  { id: 'leads', label: 'Leads & CRM', icon: '&#128101;' },
+  { id: 'budget', label: 'Budget Manager', icon: '&#128176;' },
+  { id: 'competitors', label: 'Competitors', icon: '&#127919;', section: 'INTELLIGENCE' },
+  { id: 'community', label: 'Community Hub', icon: '&#128172;' },
+];
 
 function App() {
   return (
@@ -50,12 +77,12 @@ function App() {
       <Route path="/brands" element={<AppContent initialView="brand_selection" />} />
       <Route path="/brands/:brandId" element={<AppContent initialView="brand_dashboard" />} />
       <Route path="/brands/:brandId/campaigns" element={<AppContent initialView="brand_dashboard" />} />
-      <Route path="/brands/:brandId/campaigns/:campaignId" element={<AppContent initialView="master_calendar" />} />
+      <Route path="/brands/:brandId/campaigns/:campaignId" element={<AppContent initialView="command_center" />} />
       <Route path="/brands/:brandId/campaigns/:campaignId/create" element={<AppContent initialView="input" />} />
       <Route path="/brands/:brandId/campaigns/:campaignId/processing" element={<AppContent initialView="processing" />} />
       <Route path="/brands/:brandId/campaigns/:campaignId/checkpoint" element={<AppContent initialView="checkpoint" />} />
       <Route path="/brands/:brandId/campaigns/:campaignId/roadmap" element={<AppContent initialView="roadmap_360" />} />
-      <Route path="/brands/:brandId/campaigns/:campaignId/calendar" element={<AppContent initialView="master_calendar" />} />
+      <Route path="/brands/:brandId/campaigns/:campaignId/calendar" element={<AppContent initialView="command_center" />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );
@@ -80,6 +107,9 @@ function AppContent({ initialView = 'brand_selection' }: AppContentProps) {
   const [selectedBrandName, setSelectedBrandName] = useState<string>('');
   const [currentStrategyId, setCurrentStrategyId] = useState<string | null>(params.campaignId || null);
   
+  // Command Center state
+  const [commandCenterTab, setCommandCenterTab] = useState<CommandCenterTab>('dashboard');
+
   // Temporary anonymous user ID (until auth is implemented)
   const ANONYMOUS_USER_ID = '00000000-0000-0000-0000-000000000000';
   
@@ -104,6 +134,8 @@ function AppContent({ initialView = 'brand_selection' }: AppContentProps) {
     } else if (newView === 'roadmap_360' && selectedBrandId && currentStrategyId) {
       navigate(`/brands/${selectedBrandId}/campaigns/${currentStrategyId}/roadmap`);
     } else if (newView === 'master_calendar' && selectedBrandId && currentStrategyId) {
+      navigate(`/brands/${selectedBrandId}/campaigns/${currentStrategyId}/calendar`);
+    } else if (newView === 'command_center' && selectedBrandId && currentStrategyId) {
       navigate(`/brands/${selectedBrandId}/campaigns/${currentStrategyId}/calendar`);
     }
   }, [navigate, selectedBrandId, currentStrategyId]);
@@ -461,10 +493,11 @@ function AppContent({ initialView = 'brand_selection' }: AppContentProps) {
         console.log('✅ Calendar placeholders created!');
       }
       
-      // CRITICAL: Set view to roadmap_360
-      navigateToView('roadmap_360');
-      
-      console.log('✓ View set to roadmap_360');
+      // Navigate to command center with calendar tab
+      setCommandCenterTab('calendar');
+      navigateToView('command_center');
+
+      console.log('✓ View set to command_center');
       
     } catch (error) {
       console.error('❌ Error generating roadmap:', error);
@@ -878,8 +911,9 @@ Full content is now available in the dashboard.`);
       // Navigate to appropriate view based on campaign status and data
       // Priority 1: If has roadmap OR has generated content -> Go to calendar
       if (campaign.status === 'completed' || campaign.content_360_roadmap || hasGeneratedContent) {
-        console.log('🎯 ✅ Campaign has roadmap/content - Going to MASTER CALENDAR');
-        navigateToView('master_calendar');
+        console.log('🎯 ✅ Campaign has roadmap/content - Going to COMMAND CENTER');
+        setCommandCenterTab('dashboard');
+        navigateToView('command_center');
       } else if (campaign.final_plan) {
         console.log('📋 Campaign has final plan, showing checkpoint');
         navigateToView('checkpoint');
@@ -1174,7 +1208,7 @@ Full content is now available in the dashboard.`);
             </div>
             <h1 className="text-xl font-black text-slate-900 tracking-tight uppercase">MarketMind <span className="text-indigo-600">Pro V2.1</span></h1>
           </div>
-          {(view === 'roadmap_360' || view === 'master_calendar' || view === 'error') && (
+          {(view === 'roadmap_360' || view === 'master_calendar' || view === 'command_center' || view === 'error') && (
             <button onClick={() => window.location.reload()} className="text-indigo-600 font-bold text-sm bg-indigo-50 px-4 py-2 rounded-lg hover:bg-indigo-100 transition">
               New Analysis
             </button>
@@ -1575,84 +1609,230 @@ Full content is now available in the dashboard.`);
           </div>
         )}
 
-        {view === 'roadmap_360' && sharedState.content_360_roadmap && (
-          // Content 360 Roadmap Dashboard
-          <Content360Dashboard
-            roadmap={sharedState.content_360_roadmap}
-            generatedContent={sharedState.generated_content || {}}
-            onGenerateChannel={generateChannelContent}
-            onViewCalendar={() => {
-              console.log('🗓️ Switching to Master Calendar view');
-              navigateToView('master_calendar');
-            }}
-          />
-        )}
-
-        {view === 'master_calendar' && sharedState.content_360_roadmap && (
-          <div>
-            {/* Phase Reports Section */}
-            <PhaseReports sharedState={sharedState} />
-            
-            {/* Master Calendar */}
-            <MasterContentCalendar
-              roadmap={sharedState.content_360_roadmap}
-              generatedContent={sharedState.generated_content || {}}
-              onGenerateChannel={generateChannelContent}
-              strategyId={currentStrategyId}
-              brandName={sharedState.user_input?.brand_name || sharedState.user_input?.product_name}
-              brandLogo={sharedState.user_input?.brand_logo}
-            />
-          </div>
-        )}
-
-        {/* Loading state if master_calendar view but no roadmap yet */}
-        {view === 'master_calendar' && !sharedState.content_360_roadmap && (
-          <div style={{ textAlign: 'center', padding: '60px 20px' }}>
+        {/* ================================================================== */}
+        {/* MARKETING COMMAND CENTER - The full marketing team replacement */}
+        {/* ================================================================== */}
+        {(view === 'roadmap_360' || view === 'master_calendar' || view === 'command_center') && (
+          <div style={{ display: 'flex', minHeight: 'calc(100vh - 80px)', margin: '-48px -24px -48px -24px' }}>
+            {/* Sidebar Navigation */}
             <div style={{
-              display: 'inline-block',
-              padding: '40px',
-              backgroundColor: 'white',
-              borderRadius: '16px',
-              boxShadow: '0 8px 24px rgba(0,0,0,0.1)'
+              width: '240px', minWidth: '240px', background: '#111827', padding: '20px 0',
+              display: 'flex', flexDirection: 'column', overflowY: 'auto', position: 'sticky', top: '72px', height: 'calc(100vh - 72px)'
             }}>
-              <div style={{
-                width: '60px',
-                height: '60px',
-                border: '4px solid #E5E7EB',
-                borderTopColor: '#8B5CF6',
-                borderRadius: '50%',
-                margin: '0 auto 20px',
-                animation: 'spin 1s linear infinite'
-              }} />
-              <p style={{ fontSize: '18px', color: '#6B7280', fontWeight: '600' }}>
-                📂 Loading campaign calendar...
-              </p>
+              <div style={{ padding: '0 16px 20px', borderBottom: '1px solid #1F2937' }}>
+                <div style={{ fontSize: '11px', fontWeight: '800', color: '#6366F1', letterSpacing: '1.5px', marginBottom: '4px' }}>COMMAND CENTER</div>
+                <div style={{ fontSize: '14px', fontWeight: '700', color: 'white', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {selectedBrandName || sharedState.user_input?.brand_name || 'Campaign'}
+                </div>
+              </div>
+
+              <div style={{ flex: 1, padding: '8px 8px' }}>
+                {SIDEBAR_ITEMS.map((item, i) => (
+                  <React.Fragment key={item.id}>
+                    {item.section && (
+                      <div style={{ fontSize: '10px', fontWeight: '800', color: '#4B5563', letterSpacing: '1.5px', padding: '16px 12px 6px', marginTop: i > 0 ? '4px' : 0 }}>
+                        {item.section}
+                      </div>
+                    )}
+                    <button
+                      onClick={() => {
+                        setCommandCenterTab(item.id);
+                        if (view !== 'command_center' && view !== 'master_calendar' && view !== 'roadmap_360') {
+                          setView('command_center');
+                        }
+                      }}
+                      style={{
+                        width: '100%', display: 'flex', alignItems: 'center', gap: '10px', padding: '10px 12px',
+                        borderRadius: '8px', border: 'none', cursor: 'pointer', fontSize: '13px', fontWeight: '600',
+                        background: commandCenterTab === item.id ? '#6366F1' : 'transparent',
+                        color: commandCenterTab === item.id ? 'white' : '#9CA3AF',
+                        transition: 'all 0.15s', textAlign: 'left'
+                      }}
+                      onMouseOver={e => { if (commandCenterTab !== item.id) e.currentTarget.style.background = '#1F2937'; }}
+                      onMouseOut={e => { if (commandCenterTab !== item.id) e.currentTarget.style.background = 'transparent'; }}
+                    >
+                      <span style={{ fontSize: '16px' }} dangerouslySetInnerHTML={{ __html: item.icon }} />
+                      {item.label}
+                    </button>
+                  </React.Fragment>
+                ))}
+              </div>
+
+              {/* Back to Brands button at bottom */}
+              <div style={{ padding: '16px', borderTop: '1px solid #1F2937' }}>
+                <button onClick={() => { setSelectedBrandId(null); setSelectedBrandName(''); navigateToView('brand_selection'); }}
+                  style={{ width: '100%', padding: '10px', borderRadius: '8px', border: '1px solid #374151', background: 'transparent', color: '#9CA3AF', cursor: 'pointer', fontSize: '13px', fontWeight: '600' }}>
+                  ← All Brands
+                </button>
+              </div>
             </div>
-          </div>
-        )}
 
-        {/* Roadmap View - No Loading State Needed (handled in button) */}
-        {view === 'roadmap_360' && !sharedState.content_360_roadmap && (
-          <div style={{ textAlign: 'center', padding: '60px 20px' }}>
-            <div style={{
-              display: 'inline-block',
-              padding: '40px',
-              backgroundColor: 'white',
-              borderRadius: '16px',
-              boxShadow: '0 8px 24px rgba(0,0,0,0.1)'
-            }}>
-              <div style={{
-                width: '60px',
-                height: '60px',
-                border: '4px solid #E5E7EB',
-                borderTopColor: '#8B5CF6',
-                borderRadius: '50%',
-                margin: '0 auto 20px',
-                animation: 'spin 1s linear infinite'
-              }} />
-              <p style={{ fontSize: '18px', color: '#6B7280', fontWeight: '600' }}>
-                🎯 Generating 360° Content Strategy Roadmap...
-              </p>
+            {/* Main Content Area */}
+            <div style={{ flex: 1, background: '#F9FAFB', minHeight: '100%', overflow: 'auto' }}>
+              {/* Dashboard / Campaign HQ */}
+              {commandCenterTab === 'dashboard' && (
+                <div style={{ padding: '24px', maxWidth: '1400px', margin: '0 auto' }}>
+                  <h1 style={{ fontSize: '28px', fontWeight: '800', color: '#111827', marginBottom: '4px' }}>
+                    Campaign HQ
+                  </h1>
+                  <p style={{ color: '#6B7280', marginBottom: '24px' }}>
+                    {selectedBrandName || sharedState.user_input?.brand_name} - Your marketing command center
+                  </p>
+
+                  {/* Quick Stats */}
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px', marginBottom: '24px' }}>
+                    {[
+                      { label: 'Campaign Status', value: sharedState.content_360_roadmap ? 'Active' : 'Setup', color: '#10B981' },
+                      { label: 'Content Pieces', value: Object.keys(sharedState.generated_content || {}).length.toString(), color: '#6366F1' },
+                      { label: 'Channels Active', value: sharedState.content_360_roadmap ? String((sharedState.content_360_roadmap.social_media?.length || 0) + (sharedState.content_360_roadmap.owned_media?.length || 0)) : '0', color: '#F59E0B' },
+                      { label: 'Campaign Duration', value: '90 days', color: '#8B5CF6' },
+                    ].map((stat, i) => (
+                      <div key={i} style={{ background: 'white', borderRadius: '12px', padding: '20px', border: '2px solid #E5E7EB' }}>
+                        <div style={{ fontSize: '13px', color: '#6B7280', fontWeight: '600' }}>{stat.label}</div>
+                        <div style={{ fontSize: '28px', fontWeight: '800', color: stat.color }}>{stat.value}</div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Quick Actions Grid */}
+                  <h3 style={{ fontSize: '16px', fontWeight: '700', color: '#111827', marginBottom: '12px' }}>Quick Actions</h3>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px', marginBottom: '24px' }}>
+                    {[
+                      { label: 'Edit Content', desc: 'Refine AI-generated content', icon: '&#9998;', tab: 'content_editor' as CommandCenterTab },
+                      { label: 'View Analytics', desc: 'Track campaign performance', icon: '&#128200;', tab: 'analytics' as CommandCenterTab },
+                      { label: 'Schedule Posts', desc: 'Queue content for publishing', icon: '&#128340;', tab: 'scheduling' as CommandCenterTab },
+                      { label: 'Check SEO', desc: 'Keyword research & scoring', icon: '&#128269;', tab: 'seo' as CommandCenterTab },
+                      { label: 'Manage Budget', desc: 'Track spend and ROI', icon: '&#128176;', tab: 'budget' as CommandCenterTab },
+                      { label: 'Track Leads', desc: 'Pipeline and CRM', icon: '&#128101;', tab: 'leads' as CommandCenterTab },
+                      { label: 'Community', desc: 'Engage and build relationships', icon: '&#128172;', tab: 'community' as CommandCenterTab },
+                      { label: 'Weekly Review', desc: 'Performance digest', icon: '&#128214;', tab: 'weekly_review' as CommandCenterTab },
+                    ].map((action, i) => (
+                      <button key={i} onClick={() => setCommandCenterTab(action.tab)} style={{
+                        background: 'white', borderRadius: '12px', padding: '20px', border: '2px solid #E5E7EB',
+                        cursor: 'pointer', textAlign: 'left', transition: 'all 0.2s', display: 'flex', gap: '12px', alignItems: 'flex-start'
+                      }}
+                        onMouseOver={e => { e.currentTarget.style.borderColor = '#6366F1'; e.currentTarget.style.transform = 'translateY(-2px)'; }}
+                        onMouseOut={e => { e.currentTarget.style.borderColor = '#E5E7EB'; e.currentTarget.style.transform = 'translateY(0)'; }}
+                      >
+                        <span style={{ fontSize: '24px' }} dangerouslySetInnerHTML={{ __html: action.icon }} />
+                        <div>
+                          <div style={{ fontSize: '14px', fontWeight: '700', color: '#111827' }}>{action.label}</div>
+                          <div style={{ fontSize: '12px', color: '#6B7280' }}>{action.desc}</div>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Phase Reports */}
+                  {sharedState.content_360_roadmap && (
+                    <PhaseReports sharedState={sharedState} />
+                  )}
+                </div>
+              )}
+
+              {/* Content Calendar */}
+              {commandCenterTab === 'calendar' && (
+                <div>
+                  {sharedState.content_360_roadmap ? (
+                    <MasterContentCalendar
+                      roadmap={sharedState.content_360_roadmap}
+                      generatedContent={sharedState.generated_content || {}}
+                      onGenerateChannel={generateChannelContent}
+                      strategyId={currentStrategyId}
+                      brandName={sharedState.user_input?.brand_name || sharedState.user_input?.product_name}
+                      brandLogo={sharedState.user_input?.brand_logo}
+                    />
+                  ) : (
+                    <div style={{ padding: '60px', textAlign: 'center', color: '#9CA3AF' }}>
+                      <div style={{ fontSize: '48px', marginBottom: '12px' }}>&#128197;</div>
+                      <p style={{ fontSize: '16px' }}>Content calendar will appear once your strategy is generated</p>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Content Editor */}
+              {commandCenterTab === 'content_editor' && (
+                <ContentEditor
+                  strategyId={currentStrategyId}
+                  brandName={selectedBrandName || sharedState.user_input?.brand_name || 'Brand'}
+                  onBack={() => setCommandCenterTab('dashboard')}
+                />
+              )}
+
+              {/* Analytics Dashboard */}
+              {commandCenterTab === 'analytics' && (
+                <AnalyticsDashboard
+                  strategyId={currentStrategyId}
+                  brandName={selectedBrandName || sharedState.user_input?.brand_name || 'Brand'}
+                  onBack={() => setCommandCenterTab('dashboard')}
+                />
+              )}
+
+              {/* SEO Tools */}
+              {commandCenterTab === 'seo' && (
+                <SEOTools
+                  strategyId={currentStrategyId}
+                  brandName={selectedBrandName || sharedState.user_input?.brand_name || 'Brand'}
+                  industry={sharedState.user_input?.business?.industry}
+                  onBack={() => setCommandCenterTab('dashboard')}
+                />
+              )}
+
+              {/* Budget Manager */}
+              {commandCenterTab === 'budget' && (
+                <BudgetManager
+                  strategyId={currentStrategyId}
+                  brandName={selectedBrandName || sharedState.user_input?.brand_name || 'Brand'}
+                  onBack={() => setCommandCenterTab('dashboard')}
+                />
+              )}
+
+              {/* Leads CRM */}
+              {commandCenterTab === 'leads' && (
+                <LeadsCRM
+                  strategyId={currentStrategyId}
+                  brandName={selectedBrandName || sharedState.user_input?.brand_name || 'Brand'}
+                  onBack={() => setCommandCenterTab('dashboard')}
+                />
+              )}
+
+              {/* Competitor Monitor */}
+              {commandCenterTab === 'competitors' && (
+                <CompetitorMonitor
+                  strategyId={currentStrategyId}
+                  brandName={selectedBrandName || sharedState.user_input?.brand_name || 'Brand'}
+                  competitors={sharedState.user_input?.competitive?.known_competitors}
+                  onBack={() => setCommandCenterTab('dashboard')}
+                />
+              )}
+
+              {/* Scheduling Queue */}
+              {commandCenterTab === 'scheduling' && (
+                <SchedulingQueue
+                  strategyId={currentStrategyId}
+                  brandName={selectedBrandName || sharedState.user_input?.brand_name || 'Brand'}
+                  onBack={() => setCommandCenterTab('dashboard')}
+                />
+              )}
+
+              {/* Community Hub */}
+              {commandCenterTab === 'community' && (
+                <CommunityHub
+                  strategyId={currentStrategyId}
+                  brandName={selectedBrandName || sharedState.user_input?.brand_name || 'Brand'}
+                  onBack={() => setCommandCenterTab('dashboard')}
+                />
+              )}
+
+              {/* Weekly Review */}
+              {commandCenterTab === 'weekly_review' && (
+                <WeeklyReview
+                  strategyId={currentStrategyId}
+                  brandName={selectedBrandName || sharedState.user_input?.brand_name || 'Brand'}
+                  onBack={() => setCommandCenterTab('dashboard')}
+                />
+              )}
             </div>
           </div>
         )}
@@ -1674,7 +1854,7 @@ Full content is now available in the dashboard.`);
       </main>
 
       <footer className="text-center text-slate-400 text-sm py-8 border-t border-slate-200">
-        <p>© 2025 MarketMind AI Multi-Agent Intelligence System. All data proprietary.</p>
+        <p>© 2026 MarketMind AI Multi-Agent Intelligence System. All data proprietary.</p>
       </footer>
     </div>
   );
