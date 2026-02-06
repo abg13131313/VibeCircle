@@ -342,11 +342,17 @@ function AppContent({ initialView = 'brand_selection' }: AppContentProps) {
     const state = { ...stateRef.current };
     try {
       const phase2Ids = [AgentID.POSITIONING, AgentID.MESSAGING, AgentID.NARRATIVE, AgentID.CAMPAIGN];
+      const phase2KeyMap: Record<string, string> = {
+        [AgentID.POSITIONING]: 'positioning',
+        [AgentID.MESSAGING]: 'messaging',
+        [AgentID.NARRATIVE]: 'narrative',
+        [AgentID.CAMPAIGN]: 'campaign',
+      };
       for (const id of phase2Ids) {
         console.log(`🚀 Starting Phase 2 agent: ${id}`);
         updateAgent(id, { status: 'running' });
         const res = await runAgent(id, state);
-        state.phase_2_outputs[id.replace('agent_', '').replace(/\d+_/, '')] = res;
+        state.phase_2_outputs[phase2KeyMap[id] || id] = res;
         setSharedState({ ...state });
         updateAgent(id, { status: 'completed', output: res });
         console.log(`✅ ${id} completed`);
@@ -386,11 +392,16 @@ function AppContent({ initialView = 'brand_selection' }: AppContentProps) {
     const state = { ...stateRef.current };
     try {
       const phase3Ids = [AgentID.CONTENT, AgentID.COMMUNITY, AgentID.PERFORMANCE];
+      const phase3KeyMap: Record<string, string> = {
+        [AgentID.CONTENT]: 'content',
+        [AgentID.COMMUNITY]: 'community',
+        [AgentID.PERFORMANCE]: 'performance',
+      };
       for (const id of phase3Ids) {
         console.log(`🚀 Starting Phase 3 agent: ${id}`);
         updateAgent(id, { status: 'running' });
         const res = await runAgent(id, state);
-        state.phase_3_outputs[id.replace('agent_', '').replace(/\d+_/, '')] = res;
+        state.phase_3_outputs[phase3KeyMap[id] || id] = res;
         setSharedState({ ...state });
         updateAgent(id, { status: 'completed', output: res });
         console.log(`✅ ${id} completed`);
@@ -1176,8 +1187,17 @@ Full content is now available in the dashboard.`);
 
       const p1Results = await Promise.all(p1Promises);
 
+      // Map agent IDs to readable output keys
+      const agentKeyMap: Record<string, string> = {
+        [AgentID.MARKET_INTEL]: 'market_intel',
+        [AgentID.COMPETITOR_ANALYSIS]: 'competitor',
+        [AgentID.AUDIENCE_DISCOVERY]: 'audience',
+        [AgentID.CHANNEL_INTEL]: 'channel',
+        [AgentID.TREND_DETECTION]: 'trend',
+      };
       p1Results.forEach(({ id, res }) => {
-        state.phase_1_outputs[id.replace('agent_', '').replace(/\d+_/, '')] = res;
+        const key = agentKeyMap[id] || id;
+        state.phase_1_outputs[key] = res;
       });
       setSharedState({ ...state });
       setCurrentPhase('phase1');
@@ -1299,90 +1319,43 @@ Full content is now available in the dashboard.`);
         {view === 'input' && (
           <div className="space-y-12">
             <div className="text-center max-w-2xl mx-auto space-y-4">
-              <h2 className="text-5xl font-black text-slate-900 leading-tight uppercase tracking-tighter">Smart Strategy <br/> Start Here.</h2>
-              <p className="text-lg text-slate-500">Enhanced Intake (15+ signals) + UI Renderer Layer for beautiful strategic control.</p>
+              <h2 className="text-5xl font-black text-slate-900 leading-tight uppercase tracking-tighter">Build Your <br/> Brand Strategy.</h2>
+              <p className="text-lg text-slate-500">Tell us about your brand. 12 specialized AI agents will research your market, craft positioning, and build an execution plan.</p>
             </div>
             <InputForm onSubmit={startOrchestration} isLoading={false} />
           </div>
         )}
 
         {view === 'processing' && (
-          <div>
-            {/* Fixed Floating Start Button */}
-            <div style={{
-              position: 'fixed',
-              top: '150px',
-              left: '50%',
-              transform: 'translateX(-50%)',
-              zIndex: 9999,
-              background: 'white',
-              padding: '20px',
-              borderRadius: '12px',
-              boxShadow: '0 4px 20px rgba(0,0,0,0.3)'
-            }}>
-              <button
-                onClick={async () => {
-                  console.log('[TERMINAL] 🚀 START PROCESSING NOW button clicked!');
-                  const inputData = lastInputData || sharedState.user_input;
-                  if (inputData) {
-                    console.log('[TERMINAL] 📋 Using data:', inputData.brand_name || inputData.product?.name);
-                    if (currentStrategyId && !lastInputData) {
-                      // Existing campaign loaded from DB - resume, don't create new
-                      await resumeOrchestration(inputData, currentStrategyId);
-                    } else {
-                      await startOrchestration(inputData);
-                    }
-                  } else {
-                    console.error('[TERMINAL] ❌ No saved data - redirecting to form');
-                    alert('Please fill in the form first.');
-                    navigateToView('input');
-                  }
-                }}
-                style={{
-                  padding: '16px 32px',
-                  background: '#4F46E5',
-                  color: 'white',
-                  border: 'none',
-                  borderRadius: '8px',
-                  fontSize: '18px',
-                  fontWeight: 'bold',
-                  cursor: 'pointer'
-                }}
-              >
-                🚀 START PROCESSING NOW
-              </button>
+          <div className="space-y-8">
+            <div className="text-center space-y-2">
+              <h2 className="text-3xl font-bold text-slate-900">Building Your Strategy</h2>
+              <p className="text-slate-500">
+                {sharedState.user_input
+                  ? `Analyzing ${sharedState.user_input.brand_name || sharedState.user_input.product?.name || 'your brand'} across ${agents.length} specialized agents`
+                  : 'Initializing agent network...'}
+              </p>
             </div>
-            
-            <div className="space-y-8">
-              <div className="text-center space-y-2">
-                <h2 className="text-3xl font-bold text-slate-900">Agent Brain Active</h2>
-                <p className="text-slate-500">Collaborating across specialized agents.</p>
-              </div>
-              <ProgressTracker
-                agents={agents}
-                onRetry={() => {
-                  console.log('[TERMINAL] 🔄 Restart button clicked - Restarting orchestration...');
-                  // Reset orchestration running flag so retry can proceed
-                  orchestrationRunningRef.current = false;
-                  // Reset agents to pending state
-                  setAgents(agents.map(agent => ({ ...agent, status: 'pending' })));
-                  // Restart orchestration with last input data or sharedState
-                  const inputData = lastInputData || sharedState.user_input;
-                  if (inputData) {
-                    console.log('[TERMINAL] 📋 Reusing input data:', inputData.brand_name || inputData.product?.name);
-                    if (currentStrategyId) {
-                      resumeOrchestration(inputData, currentStrategyId);
-                    } else {
-                      startOrchestration(inputData);
-                    }
+            <ProgressTracker
+              agents={agents}
+              onRetry={() => {
+                console.log('[TERMINAL] 🔄 Restart button clicked - Restarting orchestration...');
+                orchestrationRunningRef.current = false;
+                setAgents(agents.map(agent => ({ ...agent, status: 'pending' })));
+                const inputData = lastInputData || sharedState.user_input;
+                if (inputData) {
+                  console.log('[TERMINAL] 📋 Reusing input data:', inputData.brand_name || inputData.product?.name);
+                  if (currentStrategyId) {
+                    resumeOrchestration(inputData, currentStrategyId);
                   } else {
-                    console.error('[TERMINAL] ❌ No input data available for restart');
-                    alert('Please go back and fill in the form again.');
-                    navigateToView('input');
+                    startOrchestration(inputData);
                   }
-                }}
-              />
-            </div>
+                } else {
+                  console.error('[TERMINAL] ❌ No input data available for restart');
+                  navigateToView('input');
+                }
+              }}
+            />
           </div>
         )}
 
@@ -1420,76 +1393,116 @@ Full content is now available in the dashboard.`);
 
         {view === 'checkpoint' && (
           <div style={{ maxWidth: '900px', margin: '0 auto', padding: '40px 20px' }}>
-            {!sharedState.rendered_html && (
-              <div style={{ 
-                backgroundColor: '#FEF3C7', 
-                border: '2px solid #F59E0B',
-                borderRadius: '12px',
-                padding: '20px',
-                marginBottom: '20px',
-                textAlign: 'center'
-              }}>
-                <p style={{ color: '#78350F', marginBottom: '10px' }}>
-                  Having trouble seeing the formatted view? Your data is safe.
-                </p>
-                <button
-                  onClick={async () => {
-                    navigateToView('processing');
-                    await triggerUIRender(
-                      currentPhase === 'phase1' ? sharedState.phase_1_outputs :
-                      currentPhase === 'phase2' ? sharedState.phase_2_outputs :
-                      sharedState.phase_3_outputs,
-                      `Retry ${currentPhase} Render`
-                    );
-                    navigateToView('checkpoint');
-                  }}
-                  style={{
-                    backgroundColor: '#3B82F6',
-                    color: 'white',
-                    padding: '10px 24px',
-                    border: 'none',
-                    borderRadius: '6px',
-                    cursor: 'pointer',
-                    fontSize: '14px',
-                    fontWeight: '600'
-                  }}
-                >
-                  🔄 Retry Rendering
-                </button>
+            {/* Phase Header */}
+            <div className="bg-white rounded-2xl shadow-lg p-6 mb-6 border border-indigo-100">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h2 className="text-2xl font-bold text-slate-900">
+                    {currentPhase === 'phase1' ? 'Phase 1: Market Research Complete' :
+                     currentPhase === 'phase2' ? 'Phase 2: Strategy Synthesis Complete' :
+                     currentPhase === 'phase3' ? 'Phase 3: Execution Plan Complete' :
+                     'Phase Review'}
+                  </h2>
+                  <p className="text-sm text-slate-500 mt-1">
+                    {currentPhase === 'phase1' ? 'Review the market intelligence findings before we build your strategy.' :
+                     currentPhase === 'phase2' ? 'Review your brand positioning and messaging before tactical planning.' :
+                     currentPhase === 'phase3' ? 'Review the execution framework before final compilation.' :
+                     'Review the results and proceed to the next phase.'}
+                  </p>
+                </div>
+                <div className="flex gap-2">
+                  {sharedState.rendered_html && (
+                    <button
+                      onClick={() => exportToPDF(sharedState.rendered_html || '', getPhaseFilename(currentPhase))}
+                      className="px-4 py-2 bg-rose-600 text-white text-sm font-semibold rounded-lg hover:bg-rose-700 transition"
+                    >
+                      Download PDF
+                    </button>
+                  )}
+                </div>
               </div>
-            )}
+            </div>
+
+            {/* Rendered HTML view */}
             {sharedState.rendered_html && (
-              <button
-                onClick={() => exportToPDF(sharedState.rendered_html || '', getPhaseFilename(currentPhase))}
-                style={{
-                  backgroundColor: '#DC2626',
-                  color: 'white',
-                  padding: '12px 24px',
-                  border: 'none',
-                  borderRadius: '8px',
-                  fontSize: '16px',
-                  fontWeight: '600',
-                  cursor: 'pointer',
-                  marginBottom: '20px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px'
-                }}
-              >
-                📄 Download Phase Summary as PDF
-              </button>
-            )}
-            {sharedState.rendered_html && (
-              <div 
-                style={{ 
-                  backgroundColor: 'white', 
-                  padding: '40px', 
-                  borderRadius: '12px', 
-                  boxShadow: '0 4px 6px rgba(0,0,0,0.1)' 
-                }}
+              <div
+                className="bg-white rounded-2xl shadow-md p-8 mb-6"
                 dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(sharedState.rendered_html || '') }}
               />
             )}
+
+            {/* Fallback: Structured data view when rendering fails */}
+            {!sharedState.rendered_html && (() => {
+              const phaseData = currentPhase === 'phase1' ? sharedState.phase_1_outputs :
+                               currentPhase === 'phase2' ? sharedState.phase_2_outputs :
+                               sharedState.phase_3_outputs;
+              const entries = Object.entries(phaseData || {});
+
+              return entries.length > 0 ? (
+                <div className="space-y-4 mb-6">
+                  {entries.map(([key, value]) => (
+                    <div key={key} className="bg-white rounded-2xl shadow-md p-6 border border-slate-100">
+                      <h3 className="text-lg font-bold text-slate-800 capitalize mb-3 border-b border-slate-100 pb-2">
+                        {key.replace(/_/g, ' ')}
+                      </h3>
+                      <div className="text-sm text-slate-700 space-y-2">
+                        {typeof value === 'object' && value !== null ? (
+                          Object.entries(value as Record<string, any>).map(([k, v]) => (
+                            <div key={k} className="py-1.5">
+                              <span className="font-semibold text-slate-600 capitalize">{k.replace(/_/g, ' ')}: </span>
+                              <span className="text-slate-800">
+                                {Array.isArray(v) ? v.join(', ') :
+                                 typeof v === 'object' && v !== null ? JSON.stringify(v, null, 2) :
+                                 String(v)}
+                              </span>
+                            </div>
+                          ))
+                        ) : (
+                          <p>{String(value)}</p>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                  <button
+                    onClick={async () => {
+                      navigateToView('processing');
+                      await triggerUIRender(phaseData, `Retry ${currentPhase} Render`);
+                      navigateToView('checkpoint');
+                    }}
+                    className="text-sm text-indigo-600 hover:text-indigo-800 font-medium"
+                  >
+                    Try formatted view
+                  </button>
+                </div>
+              ) : (
+                <div className="bg-amber-50 border border-amber-200 rounded-xl p-6 mb-6 text-center">
+                  <p className="text-amber-800 font-medium">No data available for this phase yet.</p>
+                </div>
+              );
+            })()}
+
+            {/* Action Buttons */}
+            <div className="flex gap-4 justify-center">
+              <button
+                onClick={() => {
+                  (window as any).onCheckpointAdjust?.();
+                }}
+                className="px-6 py-3 bg-slate-100 text-slate-700 font-semibold rounded-xl hover:bg-slate-200 transition"
+              >
+                Adjust Inputs
+              </button>
+              <button
+                onClick={() => {
+                  (window as any).onCheckpointContinue?.();
+                }}
+                className="px-8 py-3 bg-indigo-600 text-white font-bold rounded-xl shadow-lg hover:bg-indigo-700 transition"
+              >
+                {currentPhase === 'phase1' ? 'Proceed to Strategy Synthesis' :
+                 currentPhase === 'phase2' ? 'Proceed to Execution Planning' :
+                 currentPhase === 'phase3' ? 'Compile Final Plan' :
+                 'Continue'}
+              </button>
+            </div>
           </div>
         )}
 
