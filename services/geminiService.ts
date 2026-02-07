@@ -257,8 +257,8 @@ async function withRetry<T>(fn: () => Promise<T>, maxRetries = 5): Promise<T> {
       }
 
       if (isTransient && i < maxRetries - 1) {
-        // Exponential backoff: 2s, 4s, 8s, 16s... + jitter
-        const backoffTime = Math.pow(2, i + 1) * 1000 + Math.random() * 1000;
+        // Exponential backoff: 5s, 15s, 30s, 60s... + jitter to handle 429 rate limits
+        const backoffTime = Math.min(Math.pow(3, i + 1) * 2000 + Math.random() * 3000, 90000);
         console.warn(`[TERMINAL] ⏳ Retrying in ${Math.round(backoffTime)}ms due to: ${error?.message}`);
         await sleep(backoffTime);
         continue;
@@ -459,13 +459,16 @@ Strategy: ${JSON.stringify(state.final_plan)}`,
     console.log('[TERMINAL] 📡 Model:', model);
     console.log('[TERMINAL] 📡 Config: responseMimeType=application/json, needsSearch:', needsSearch);
     
+    // Gemini API does not support responseMimeType (controlled generation) with Google Search tool.
+    // When search is needed, omit responseMimeType and parse JSON from the text response.
     const response = await ai.models.generateContent({
       model,
       contents: promptText,
       config: {
         systemInstruction: systemInstructions[agentId],
-        responseMimeType: "application/json",
-        tools: needsSearch ? [{ googleSearch: {} }] : undefined,
+        ...(needsSearch
+          ? { tools: [{ googleSearch: {} }] }
+          : { responseMimeType: "application/json" }),
       },
     });
 
