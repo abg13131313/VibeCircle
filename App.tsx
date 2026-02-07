@@ -1,6 +1,6 @@
 
 import React, { useState, useCallback, useEffect, useRef } from 'react';
-import { BrowserRouter, Routes, Route, useNavigate, useParams, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, useNavigate, useParams, useLocation, Navigate } from 'react-router-dom';
 import { UserInput, AgentProgress, AgentID, SharedState, ProductSnapshot } from './types';
 import InputForm from './components/InputForm';
 import ProgressTracker from './components/ProgressTracker';
@@ -72,19 +72,29 @@ const SIDEBAR_ITEMS: { id: CommandCenterTab; label: string; icon: string; sectio
   { id: 'community', label: 'Community Hub', icon: '&#128172;' },
 ];
 
+// Map URL path suffixes to FlowStep views
+function viewFromPath(pathname: string): FlowStep | undefined {
+  if (pathname.match(/\/campaigns\/[^/]+\/create$/)) return 'input';
+  if (pathname.match(/\/campaigns\/[^/]+\/processing$/)) return 'processing';
+  if (pathname.match(/\/campaigns\/[^/]+\/checkpoint$/)) return 'checkpoint';
+  if (pathname.match(/\/campaigns\/[^/]+\/roadmap$/)) return 'roadmap_360';
+  if (pathname.match(/\/campaigns\/[^/]+\/calendar$/)) return 'command_center';
+  if (pathname.match(/\/campaigns\/[^/]+$/)) return 'command_center';
+  if (pathname.match(/\/brands\/[^/]+\/campaigns$/)) return 'brand_dashboard';
+  if (pathname.match(/\/brands\/[^/]+$/)) return 'brand_dashboard';
+  if (pathname === '/brands') return 'brand_selection';
+  return undefined;
+}
+
 function App() {
   return (
     <Routes>
-      <Route path="/" element={<AppContent />} />
-      <Route path="/brands" element={<AppContent initialView="brand_selection" />} />
-      <Route path="/brands/:brandId" element={<AppContent initialView="brand_dashboard" />} />
+      {/* Use a single AppContent element for all campaign sub-routes to prevent remounting */}
+      <Route path="/brands/:brandId/campaigns/:campaignId/*" element={<AppContent />} />
       <Route path="/brands/:brandId/campaigns" element={<AppContent initialView="brand_dashboard" />} />
-      <Route path="/brands/:brandId/campaigns/:campaignId" element={<AppContent initialView="command_center" />} />
-      <Route path="/brands/:brandId/campaigns/:campaignId/create" element={<AppContent initialView="input" />} />
-      <Route path="/brands/:brandId/campaigns/:campaignId/processing" element={<AppContent initialView="processing" />} />
-      <Route path="/brands/:brandId/campaigns/:campaignId/checkpoint" element={<AppContent initialView="checkpoint" />} />
-      <Route path="/brands/:brandId/campaigns/:campaignId/roadmap" element={<AppContent initialView="roadmap_360" />} />
-      <Route path="/brands/:brandId/campaigns/:campaignId/calendar" element={<AppContent initialView="command_center" />} />
+      <Route path="/brands/:brandId" element={<AppContent initialView="brand_dashboard" />} />
+      <Route path="/brands" element={<AppContent initialView="brand_selection" />} />
+      <Route path="/" element={<AppContent />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );
@@ -94,11 +104,14 @@ interface AppContentProps {
   initialView?: FlowStep;
 }
 
-function AppContent({ initialView = 'brand_selection' }: AppContentProps) {
+function AppContent({ initialView }: AppContentProps) {
   const navigate = useNavigate();
+  const location = useLocation();
   const params = useParams<{ brandId?: string; campaignId?: string }>();
-  
-  const [view, setView] = useState<FlowStep>(initialView);
+
+  // Derive initial view from URL path if not provided as prop
+  const resolvedInitialView = initialView || viewFromPath(location.pathname) || 'brand_selection';
+  const [view, setView] = useState<FlowStep>(resolvedInitialView);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [agents, setAgents] = useState<AgentProgress[]>(INITIAL_AGENTS);
   const [currentPhase, setCurrentPhase] = useState<string>('');
@@ -190,6 +203,17 @@ function AppContent({ initialView = 'brand_selection' }: AppContentProps) {
     }
   }, [params.campaignId, params.brandId]);
   
+  // Sync view from URL when location changes (e.g., browser back/forward)
+  // but NOT during orchestration (navigateToView already sets the view directly)
+  useEffect(() => {
+    if (orchestrationRunningRef.current) return;
+    const urlView = viewFromPath(location.pathname);
+    if (urlView && urlView !== view) {
+      console.log('🔗 Syncing view from URL change:', urlView);
+      setView(urlView);
+    }
+  }, [location.pathname]);
+
   // Auto-resume orchestration when pendingResumeRef is set and view is 'processing'
   useEffect(() => {
     if (view === 'processing' && pendingResumeRef.current && !orchestrationRunningRef.current) {
