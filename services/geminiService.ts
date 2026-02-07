@@ -236,17 +236,25 @@ async function withRetry<T>(fn: () => Promise<T>, maxRetries = 5): Promise<T> {
       
       const errorMessage = (error?.message || "").toLowerCase();
       
-      // Match 404, 503, 429, and common quota/rate limit strings
-      const isTransient = 
-        errorMessage.includes("404") ||
-        errorMessage.includes("503") || 
-        errorMessage.includes("429") || 
-        errorMessage.includes("unavailable") || 
+      // Match 503, 429, and common quota/rate limit strings (NOT 404 - model not found is permanent)
+      const isTransient =
+        errorMessage.includes("503") ||
+        errorMessage.includes("429") ||
+        errorMessage.includes("unavailable") ||
         errorMessage.includes("quota") ||
         errorMessage.includes("rate limit") ||
         errorMessage.includes("resource has been exhausted") ||
-        errorMessage.includes("exhausted") ||
+        errorMessage.includes("exhausted");
+
+      // 404 "not found" is a permanent error (e.g. deprecated model) - do not retry
+      const isPermanent =
+        errorMessage.includes("404") ||
         errorMessage.includes("not found");
+
+      if (isPermanent) {
+        console.error('[TERMINAL] ❌ Permanent error (404/not found) - not retrying');
+        throw error;
+      }
 
       if (isTransient && i < maxRetries - 1) {
         // Exponential backoff: 2s, 4s, 8s, 16s... + jitter
@@ -485,7 +493,7 @@ Strategy: ${JSON.stringify(state.final_plan)}`,
 export async function compileFinalPlan(state: SharedState): Promise<any> {
   console.log('🤖 Calling compileFinalPlan');
   const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
-  const model = "gemini-1.5-pro";
+  const model = "gemini-2.0-flash";
   const prompt = `Consolidate into 'strategic_marketing_plan' JSON: ${JSON.stringify({ p1: state.phase_1_outputs, p2: state.phase_2_outputs, p3: state.phase_3_outputs })}`;
   console.log('📝 Prompt length:', prompt.length);
   
@@ -527,7 +535,7 @@ export async function compileFinalPlan(state: SharedState): Promise<any> {
 // INSTAGRAM CONTENT GENERATOR
 export const generateInstagramContent = async (strategy: any, selectedTone: any, suggestion: any, dayNumber?: number) => {
   const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
-  const model = "gemini-1.5-pro";
+  const model = "gemini-2.0-flash";
   
   // Extract industry context for visual design
   const industryContext = {
@@ -724,7 +732,7 @@ Make it READY TO COPY-PASTE. No placeholders, no [INSERT HERE], actual complete 
 // LINKEDIN CONTENT GENERATOR
 export const generateLinkedInContent = async (strategy: any, selectedTone: any, suggestion: any) => {
   const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
-  const model = "gemini-1.5-pro";
+  const model = "gemini-2.0-flash";
   
   const systemInstruction = `You are a LinkedIn content strategist creating professional thought leadership content.
 
@@ -793,7 +801,7 @@ Make it insightful, authentic, and discussion-worthy. Ready to post.`;
 // TWITTER CONTENT GENERATOR
 export const generateTwitterContent = async (strategy: any, selectedTone: any, suggestion: any, contentType: 'tweet' | 'thread' = 'tweet') => {
   const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
-  const model = "gemini-1.5-pro";
+  const model = "gemini-2.0-flash";
   
   const systemInstruction = `You are a Twitter/X content strategist creating ${contentType === 'thread' ? 'engaging threads' : 'viral tweets'}.
 
@@ -879,7 +887,7 @@ Make it sharp, quotable, and Twitter-native. Ready to post.`;
 // YOUTUBE CONTENT GENERATOR
 export const generateYouTubeContent = async (strategy: any, selectedTone: any, suggestion: any, videoType: 'long' | 'short' = 'long') => {
   const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
-  const model = "gemini-1.5-pro";
+  const model = "gemini-2.0-flash";
   
   const systemInstruction = `You are a YouTube content strategist creating ${videoType === 'long' ? 'full video scripts' : 'YouTube Shorts scripts'}.
 
@@ -984,7 +992,7 @@ Make it engaging, valuable, and optimized for YouTube algorithm.`;
 // BLOG POST GENERATOR
 export const generateBlogContent = async (strategy: any, selectedTone: any, suggestion: any) => {
   const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
-  const model = "gemini-1.5-pro";
+  const model = "gemini-2.0-flash";
   
   const systemInstruction = `You are an SEO content writer creating comprehensive blog posts.
 
@@ -1067,7 +1075,7 @@ Make it comprehensive, SEO-optimized, and genuinely helpful.`;
 // EMAIL CONTENT GENERATOR
 export const generateEmailContent = async (strategy: any, selectedTone: any, suggestion: any, emailType: 'newsletter' | 'campaign' = 'newsletter') => {
   const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
-  const model = "gemini-1.5-pro";
+  const model = "gemini-2.0-flash";
   
   const systemInstruction = `You are an email marketing specialist creating high-converting ${emailType} emails.
 
