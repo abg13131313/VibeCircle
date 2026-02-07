@@ -1301,9 +1301,9 @@ Full content is now available in the dashboard.`);
         [AgentID.TREND_DETECTION]: 'trend',
       };
 
-      // Start them with a 2-second stagger to avoid RPM limits
+      // Start them with a 4-second stagger to avoid RPM limits on free-tier Gemini
       const p1Promises = phase1Ids.map(async (id, index) => {
-        await sleep(index * 2000); // 0s, 2s, 4s, 6s, 8s stagger
+        await sleep(index * 4000); // 0s, 4s, 8s, 12s, 16s stagger
         console.log(`🚀 Starting Phase 1 agent: ${id}`);
         updateAgent(id, { status: 'running' });
         try {
@@ -1521,6 +1521,30 @@ Full content is now available in the dashboard.`);
             onContinue={() => (window as any).onCheckpointContinue?.()}
             onAdjust={() => (window as any).onCheckpointAdjust?.()}
             onRetryAgent={retryAgent}
+            onRestartPhase={() => {
+              console.log(`🔄 Restarting ${currentPhase}...`);
+              // Clear the phase outputs and re-run
+              if (currentPhase === 'phase1') {
+                setSharedState(prev => ({ ...prev, phase_1_outputs: {}, rendered_html: '' }));
+                // Reset phase 1 agents
+                [AgentID.MARKET_INTEL, AgentID.COMPETITOR_ANALYSIS, AgentID.AUDIENCE_DISCOVERY, AgentID.CHANNEL_INTEL, AgentID.TREND_DETECTION].forEach(id => updateAgent(id, { status: 'pending', error: undefined, output: undefined }));
+                // Re-run: resumeOrchestration will re-trigger phase 1 via the pipeline
+                const inputData = lastInputData || sharedState.user_input;
+                if (inputData && currentStrategyId) {
+                  resumeOrchestration(inputData, currentStrategyId);
+                } else if (inputData) {
+                  startOrchestration(inputData);
+                }
+              } else if (currentPhase === 'phase2') {
+                setSharedState(prev => ({ ...prev, phase_2_outputs: {}, rendered_html: '' }));
+                [AgentID.POSITIONING, AgentID.MESSAGING, AgentID.NARRATIVE, AgentID.CAMPAIGN].forEach(id => updateAgent(id, { status: 'pending', error: undefined, output: undefined }));
+                proceedToStrategy();
+              } else if (currentPhase === 'phase3') {
+                setSharedState(prev => ({ ...prev, phase_3_outputs: {}, rendered_html: '' }));
+                [AgentID.CONTENT, AgentID.COMMUNITY, AgentID.PERFORMANCE].forEach(id => updateAgent(id, { status: 'pending', error: undefined, output: undefined }));
+                proceedToTactics();
+              }
+            }}
             renderedHtml={sharedState.rendered_html ? DOMPurify.sanitize(sharedState.rendered_html) : undefined}
             onExportPDF={sharedState.rendered_html ? () => exportToPDF(sharedState.rendered_html || '', getPhaseFilename(currentPhase)) : undefined}
           />

@@ -6,6 +6,7 @@ interface PhaseCheckpointProps {
   onContinue: () => void;
   onAdjust: () => void;
   onRetryAgent?: (agentKey: string) => void;
+  onRestartPhase?: () => void;
   renderedHtml?: string;
   onExportPDF?: () => void;
 }
@@ -101,6 +102,7 @@ const PhaseCheckpoint: React.FC<PhaseCheckpointProps> = ({
   onContinue,
   onAdjust,
   onRetryAgent,
+  onRestartPhase,
   renderedHtml,
   onExportPDF,
 }) => {
@@ -249,13 +251,21 @@ const PhaseCheckpoint: React.FC<PhaseCheckpointProps> = ({
       )}
 
       {/* Action Buttons */}
-      <div className="flex gap-4 justify-center pt-4">
+      <div className="flex gap-4 justify-center pt-4 flex-wrap">
         <button
           onClick={onAdjust}
           className="px-6 py-3.5 bg-slate-100 text-slate-700 font-semibold rounded-xl hover:bg-slate-200 transition"
         >
           <i className="fas fa-arrow-left mr-2"></i>Adjust Inputs
         </button>
+        {onRestartPhase && (
+          <button
+            onClick={onRestartPhase}
+            className="px-6 py-3.5 bg-amber-50 text-amber-700 font-semibold rounded-xl border border-amber-200 hover:bg-amber-100 transition"
+          >
+            <i className="fas fa-redo mr-2"></i>Restart Phase {phaseNumber}
+          </button>
+        )}
         <button
           onClick={onContinue}
           className={`px-8 py-3.5 bg-gradient-to-r ${meta.bgGradient} text-white font-bold rounded-xl shadow-lg hover:shadow-xl transition transform hover:scale-[1.02]`}
