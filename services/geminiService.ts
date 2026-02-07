@@ -246,6 +246,16 @@ async function withRetry<T>(fn: () => Promise<T>, maxRetries = 5): Promise<T> {
         errorMessage.includes("resource has been exhausted") ||
         errorMessage.includes("exhausted");
 
+      // 404 "not found" is a permanent error (e.g. deprecated model) - do not retry
+      const isPermanent =
+        errorMessage.includes("404") ||
+        errorMessage.includes("not found");
+
+      if (isPermanent) {
+        console.error('[TERMINAL] ❌ Permanent error (404/not found) - not retrying');
+        throw error;
+      }
+
       if (isTransient && i < maxRetries - 1) {
         // Exponential backoff: 2s, 4s, 8s, 16s... + jitter
         const backoffTime = Math.pow(2, i + 1) * 1000 + Math.random() * 1000;
