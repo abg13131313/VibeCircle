@@ -43,7 +43,7 @@ export async function generateInstagramImageWithNanoBanana(
     log('🤖 STEP 1: Creating image prompt with Gemini...');
     
     const genAI = new GoogleGenAI({ apiKey });
-    const model = 'gemini-1.5-flash'; // Use stable model
+    const model = 'gemini-2.0-flash'; // Use stable model
     
     const promptRequest = `Based on this Instagram post caption, create a detailed visual image prompt for AI image generation. 
 

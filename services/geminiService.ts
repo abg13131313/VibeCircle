@@ -270,7 +270,7 @@ export async function runAgent(agentId: AgentID | string, state: SharedState & {
   
   // Fresh instantiation to ensure latest API key if injected via dialogs
   const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
-  const model = "gemini-1.5-flash";
+  const model = "gemini-2.0-flash";
   
   // Debug logging
   console.log('[TERMINAL] 🔑 API Key present:', !!process.env.API_KEY);
