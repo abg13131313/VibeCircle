@@ -19,6 +19,8 @@ import { CampaignDashboard } from './components/CampaignDashboard';
 import { db } from './src/services/database';
 import { scrapeWebsite, formatScrapedDataForAI } from './services/websiteScraperService';
 import DOMPurify from 'dompurify';
+import PhaseCheckpoint from './components/PhaseCheckpoint';
+import CreateBrandModal from './components/CreateBrandModal';
 
 // New Marketing Command Center Components
 import ContentEditor from './components/ContentEditor';
@@ -110,6 +112,10 @@ function AppContent({ initialView = 'brand_selection' }: AppContentProps) {
   // Command Center state
   const [commandCenterTab, setCommandCenterTab] = useState<CommandCenterTab>('dashboard');
 
+  // Brand creation modal state
+  const [showBrandModal, setShowBrandModal] = useState(false);
+  const [isBrandCreating, setIsBrandCreating] = useState(false);
+
   // Temporary anonymous user ID (until auth is implemented)
   const ANONYMOUS_USER_ID = '00000000-0000-0000-0000-000000000000';
   
@@ -155,6 +161,8 @@ function AppContent({ initialView = 'brand_selection' }: AppContentProps) {
   // Guard ref to prevent re-loading campaign when orchestration is already running
   const orchestrationRunningRef = useRef(false);
   const campaignLoadedRef = useRef<string | null>(null);
+  // Pending resume data - set by loadExistingCampaign, consumed by effect
+  const pendingResumeRef = useRef<{ input: UserInput; strategyId: string } | null>(null);
 
   // Load campaign from URL params on mount
   useEffect(() => {
@@ -182,6 +190,16 @@ function AppContent({ initialView = 'brand_selection' }: AppContentProps) {
     }
   }, [params.campaignId, params.brandId]);
   
+  // Auto-resume orchestration when pendingResumeRef is set and view is 'processing'
+  useEffect(() => {
+    if (view === 'processing' && pendingResumeRef.current && !orchestrationRunningRef.current) {
+      const { input, strategyId } = pendingResumeRef.current;
+      pendingResumeRef.current = null;
+      console.log('🚀 Auto-starting orchestration from pending resume');
+      resumeOrchestration(input, strategyId);
+    }
+  }, [view]);
+
   // Global error boundary
   useEffect(() => {
     const handleError = (event: ErrorEvent) => {
@@ -245,6 +263,73 @@ function AppContent({ initialView = 'brand_selection' }: AppContentProps) {
   const updateAgent = useCallback((id: string, updates: Partial<AgentProgress>) => {
     setAgents(prev => prev.map(a => a.id === id ? { ...a, ...updates } : a));
   }, []);
+
+  // Retry a single failed agent by key (e.g., 'market_intel', 'positioning')
+  const retryAgent = useCallback(async (agentKey: string) => {
+    const keyToIdMap: Record<string, string> = {
+      market_intel: AgentID.MARKET_INTEL,
+      competitor: AgentID.COMPETITOR_ANALYSIS,
+      audience: AgentID.AUDIENCE_DISCOVERY,
+      channel: AgentID.CHANNEL_INTEL,
+      trend: AgentID.TREND_DETECTION,
+      positioning: AgentID.POSITIONING,
+      messaging: AgentID.MESSAGING,
+      narrative: AgentID.NARRATIVE,
+      campaign: AgentID.CAMPAIGN,
+      content: AgentID.CONTENT,
+      community: AgentID.COMMUNITY,
+      performance: AgentID.PERFORMANCE,
+    };
+
+    const agentId = keyToIdMap[agentKey];
+    if (!agentId) {
+      console.error('Unknown agent key for retry:', agentKey);
+      return;
+    }
+
+    console.log(`🔄 Retrying agent: ${agentKey} (${agentId})`);
+    updateAgent(agentId, { status: 'running', error: undefined });
+
+    try {
+      const res = await runAgent(agentId, stateRef.current);
+
+      // Determine which phase this agent belongs to
+      const phase1Keys = ['market_intel', 'competitor', 'audience', 'channel', 'trend'];
+      const phase2Keys = ['positioning', 'messaging', 'narrative', 'campaign'];
+      const phase3Keys = ['content', 'community', 'performance'];
+
+      setSharedState(prev => {
+        const next = { ...prev };
+        if (phase1Keys.includes(agentKey)) {
+          next.phase_1_outputs = { ...next.phase_1_outputs, [agentKey]: res };
+        } else if (phase2Keys.includes(agentKey)) {
+          next.phase_2_outputs = { ...next.phase_2_outputs, [agentKey]: res };
+        } else if (phase3Keys.includes(agentKey)) {
+          next.phase_3_outputs = { ...next.phase_3_outputs, [agentKey]: res };
+        }
+        return next;
+      });
+
+      updateAgent(agentId, { status: 'completed', output: res });
+
+      // Persist the updated outputs
+      if (currentStrategyId) {
+        const updatedState = stateRef.current;
+        if (phase1Keys.includes(agentKey)) {
+          await db.strategies.update(currentStrategyId, { phase_1_outputs: { ...updatedState.phase_1_outputs, [agentKey]: res } });
+        } else if (phase2Keys.includes(agentKey)) {
+          await db.strategies.update(currentStrategyId, { phase_2_outputs: { ...updatedState.phase_2_outputs, [agentKey]: res } });
+        } else if (phase3Keys.includes(agentKey)) {
+          await db.strategies.update(currentStrategyId, { phase_3_outputs: { ...updatedState.phase_3_outputs, [agentKey]: res } });
+        }
+      }
+
+      console.log(`✅ Agent ${agentKey} retry succeeded`);
+    } catch (e: any) {
+      console.error(`❌ Agent ${agentKey} retry failed:`, e);
+      updateAgent(agentId, { status: 'error', error: e.message });
+    }
+  }, [updateAgent, currentStrategyId]);
 
   const triggerUIRender = async (data: any, contextDescription: string): Promise<boolean> => {
     const maxAttempts = 3;
@@ -341,47 +426,71 @@ function AppContent({ initialView = 'brand_selection' }: AppContentProps) {
     navigateToView('processing');
     const state = { ...stateRef.current };
     try {
-      const phase2Ids = [AgentID.POSITIONING, AgentID.MESSAGING, AgentID.NARRATIVE, AgentID.CAMPAIGN];
       const phase2KeyMap: Record<string, string> = {
         [AgentID.POSITIONING]: 'positioning',
         [AgentID.MESSAGING]: 'messaging',
         [AgentID.NARRATIVE]: 'narrative',
         [AgentID.CAMPAIGN]: 'campaign',
       };
-      for (const id of phase2Ids) {
-        console.log(`🚀 Starting Phase 2 agent: ${id}`);
-        updateAgent(id, { status: 'running' });
-        const res = await runAgent(id, state);
-        state.phase_2_outputs[phase2KeyMap[id] || id] = res;
-        setSharedState({ ...state });
-        updateAgent(id, { status: 'completed', output: res });
-        console.log(`✅ ${id} completed`);
-        // Tiny gap between sequential calls
-        await sleep(500);
-      }
+
+      // Batch 1: Positioning + Messaging run in parallel (both only need Phase 1 data)
+      const batch1Ids = [AgentID.POSITIONING, AgentID.MESSAGING];
+      batch1Ids.forEach(id => updateAgent(id, { status: 'running' }));
+      const batch1Results = await Promise.all(
+        batch1Ids.map(async (id, i) => {
+          await sleep(i * 1500); // small stagger for rate limits
+          try {
+            const res = await runAgent(id, state);
+            state.phase_2_outputs[phase2KeyMap[id]] = res;
+            setSharedState({ ...state });
+            updateAgent(id, { status: 'completed', output: res });
+            // Save partial results to DB
+            if (currentStrategyId) {
+              await db.strategies.update(currentStrategyId, { phase_2_outputs: { ...state.phase_2_outputs } });
+            }
+            return { id, res };
+          } catch (e: any) {
+            console.error(`❌ ${id} failed:`, e);
+            updateAgent(id, { status: 'error', error: e.message });
+            return { id, res: null };
+          }
+        })
+      );
+      console.log('✅ Phase 2 Batch 1 (Positioning + Messaging) complete');
+
+      // Batch 2: Narrative + Campaign run in parallel (can use Positioning/Messaging context)
+      const batch2Ids = [AgentID.NARRATIVE, AgentID.CAMPAIGN];
+      batch2Ids.forEach(id => updateAgent(id, { status: 'running' }));
+      const batch2Results = await Promise.all(
+        batch2Ids.map(async (id, i) => {
+          await sleep(i * 1500);
+          try {
+            const res = await runAgent(id, state);
+            state.phase_2_outputs[phase2KeyMap[id]] = res;
+            setSharedState({ ...state });
+            updateAgent(id, { status: 'completed', output: res });
+            if (currentStrategyId) {
+              await db.strategies.update(currentStrategyId, { phase_2_outputs: { ...state.phase_2_outputs } });
+            }
+            return { id, res };
+          } catch (e: any) {
+            console.error(`❌ ${id} failed:`, e);
+            updateAgent(id, { status: 'error', error: e.message });
+            return { id, res: null };
+          }
+        })
+      );
+      console.log('✅ Phase 2 Batch 2 (Narrative + Campaign) complete');
+
       setCurrentPhase('phase2');
-      
-      // Update strategy in Supabase after Phase 2
-      if (currentStrategyId) {
-        console.log('💾 Updating strategy with Phase 2 outputs...');
-        await db.strategies.update(currentStrategyId, {
-          phase_2_outputs: state.phase_2_outputs
-        });
-        console.log('✅ Strategy updated with Phase 2 data');
-      }
-      
+
       const renderSuccess = await triggerUIRender(state.phase_2_outputs, "Phase 2 Strategy Checkpoint");
       if (!renderSuccess) {
         console.log('Proceeding to checkpoint without rendered HTML');
       }
       navigateToView('checkpoint');
     } catch (error: any) {
-      console.error('❌ Phase 2 agent failed:', error);
-      console.error('Error details:', {
-        message: error.message,
-        stack: error.stack,
-        name: error.name
-      });
+      console.error('❌ Phase 2 failed:', error);
       setErrorMessage(error?.message || "Strategy synthesis failed.");
       navigateToView('error');
     }
@@ -397,39 +506,39 @@ function AppContent({ initialView = 'brand_selection' }: AppContentProps) {
         [AgentID.COMMUNITY]: 'community',
         [AgentID.PERFORMANCE]: 'performance',
       };
-      for (const id of phase3Ids) {
-        console.log(`🚀 Starting Phase 3 agent: ${id}`);
-        updateAgent(id, { status: 'running' });
-        const res = await runAgent(id, state);
-        state.phase_3_outputs[phase3KeyMap[id] || id] = res;
-        setSharedState({ ...state });
-        updateAgent(id, { status: 'completed', output: res });
-        console.log(`✅ ${id} completed`);
-        await sleep(500);
-      }
+
+      // All 3 agents run in parallel (they all read Phase 1+2 outputs)
+      phase3Ids.forEach(id => updateAgent(id, { status: 'running' }));
+      await Promise.all(
+        phase3Ids.map(async (id, i) => {
+          await sleep(i * 2000); // stagger for rate limits
+          try {
+            const res = await runAgent(id, state);
+            state.phase_3_outputs[phase3KeyMap[id]] = res;
+            setSharedState({ ...state });
+            updateAgent(id, { status: 'completed', output: res });
+            // Save partial results to DB
+            if (currentStrategyId) {
+              await db.strategies.update(currentStrategyId, { phase_3_outputs: { ...state.phase_3_outputs } });
+            }
+          } catch (e: any) {
+            console.error(`❌ ${id} failed:`, e);
+            updateAgent(id, { status: 'error', error: e.message });
+            state.phase_3_outputs[phase3KeyMap[id]] = null;
+          }
+        })
+      );
+
       setCurrentPhase('phase3');
-      
-      // Update strategy in Supabase after Phase 3
-      if (currentStrategyId) {
-        console.log('💾 Updating strategy with Phase 3 outputs...');
-        await db.strategies.update(currentStrategyId, {
-          phase_3_outputs: state.phase_3_outputs
-        });
-        console.log('✅ Strategy updated with Phase 3 data');
-      }
-      
+      console.log('✅ Phase 3 complete');
+
       const renderSuccess = await triggerUIRender(state.phase_3_outputs, "Phase 3 Tactical Plan Checkpoint");
       if (!renderSuccess) {
         console.log('Proceeding to checkpoint without rendered HTML');
       }
       navigateToView('checkpoint');
     } catch (error: any) {
-      console.error('❌ Phase 3 agent failed:', error);
-      console.error('Error details:', {
-        message: error.message,
-        stack: error.stack,
-        name: error.name
-      });
+      console.error('❌ Phase 3 failed:', error);
       setErrorMessage(error?.message || "Tactical planning failed.");
       navigateToView('error');
     }
@@ -938,14 +1047,10 @@ Full content is now available in the dashboard.`);
         console.log('📊 Phase 1 completed, showing research checkpoint');
         navigateToView('checkpoint');
       } else if (campaign.user_input) {
-        console.log('📝 Campaign has user_input but no phase outputs - auto-resuming orchestration');
-        // Navigate to processing and auto-start with saved user_input
+        console.log('📝 Campaign has user_input but no phase outputs - queuing auto-resume');
         navigateToView('processing');
-        // Use setTimeout to allow state to settle before starting orchestration
-        setTimeout(() => {
-          console.log('🚀 Auto-starting orchestration with saved user_input');
-          resumeOrchestration(campaign.user_input, campaignId);
-        }, 500);
+        // Store data for auto-resume via effect (avoids stale closure from setTimeout)
+        pendingResumeRef.current = { input: campaign.user_input, strategyId: campaignId };
       } else {
         console.log('📝 Campaign has no data, redirecting to input form');
         navigateToView('input');
@@ -1163,30 +1268,6 @@ Full content is now available in the dashboard.`);
 
       const phase1Ids = [AgentID.MARKET_INTEL, AgentID.COMPETITOR_ANALYSIS, AgentID.AUDIENCE_DISCOVERY, AgentID.CHANNEL_INTEL, AgentID.TREND_DETECTION];
 
-      // Start them with a 2-second stagger to avoid RPM limits
-      const p1Promises = phase1Ids.map(async (id, index) => {
-        await sleep(index * 2000); // 0s, 2s, 4s, 6s, 8s stagger
-        console.log(`🚀 Starting Phase 1 agent: ${id}`);
-        updateAgent(id, { status: 'running' });
-        try {
-          const res = await runAgent(id, state);
-          updateAgent(id, { status: 'completed', output: res });
-          console.log(`✅ ${id} completed`);
-          return { id, res };
-        } catch (e: any) {
-          console.error(`❌ ${id} failed:`, e);
-          console.error('Error details:', {
-            message: e.message,
-            stack: e.stack,
-            name: e.name
-          });
-          updateAgent(id, { status: 'error', error: e.message });
-          return { id, res: null };
-        }
-      });
-
-      const p1Results = await Promise.all(p1Promises);
-
       // Map agent IDs to readable output keys
       const agentKeyMap: Record<string, string> = {
         [AgentID.MARKET_INTEL]: 'market_intel',
@@ -1195,21 +1276,38 @@ Full content is now available in the dashboard.`);
         [AgentID.CHANNEL_INTEL]: 'channel',
         [AgentID.TREND_DETECTION]: 'trend',
       };
-      p1Results.forEach(({ id, res }) => {
-        const key = agentKeyMap[id] || id;
-        state.phase_1_outputs[key] = res;
+
+      // Start them with a 2-second stagger to avoid RPM limits
+      const p1Promises = phase1Ids.map(async (id, index) => {
+        await sleep(index * 2000); // 0s, 2s, 4s, 6s, 8s stagger
+        console.log(`🚀 Starting Phase 1 agent: ${id}`);
+        updateAgent(id, { status: 'running' });
+        try {
+          const res = await runAgent(id, state);
+          const key = agentKeyMap[id] || id;
+          state.phase_1_outputs[key] = res;
+          setSharedState({ ...state });
+          updateAgent(id, { status: 'completed', output: res });
+          console.log(`✅ ${id} completed`);
+          // Save partial results to DB as each agent completes
+          if (strategyIdRef) {
+            await db.strategies.update(strategyIdRef, {
+              phase_1_outputs: { ...state.phase_1_outputs }
+            });
+            console.log(`💾 Partial Phase 1 save after ${id}`);
+          }
+          return { id, res };
+        } catch (e: any) {
+          console.error(`❌ ${id} failed:`, e);
+          updateAgent(id, { status: 'error', error: e.message });
+          state.phase_1_outputs[agentKeyMap[id] || id] = null;
+          return { id, res: null };
+        }
       });
+
+      await Promise.all(p1Promises);
       setSharedState({ ...state });
       setCurrentPhase('phase1');
-
-      // Update strategy in Supabase after Phase 1
-      if (strategyIdRef) {
-        console.log('💾 Updating strategy with Phase 1 outputs...');
-        await db.strategies.update(strategyIdRef, {
-          phase_1_outputs: state.phase_1_outputs
-        });
-        console.log('✅ Strategy updated with Phase 1 data');
-      }
 
       const renderSuccess = await triggerUIRender(state.phase_1_outputs, "Phase 1 Research Summary Checkpoint");
       if (!renderSuccess) {
@@ -1248,48 +1346,45 @@ Full content is now available in the dashboard.`);
 
       <main className="px-6 py-12">
         {view === 'brand_selection' && (
-          <BrandSelection
-            onSelectBrand={(brandId, brandName) => {
-              console.log('🎯 Selected brand:', brandName);
-              setSelectedBrandId(brandId);
-              setSelectedBrandName(brandName);
-              navigateToView('brand_dashboard');
-            }}
-            onCreateNew={async () => {
-              console.log('➕ Creating new brand');
-              
-              // Prompt user for brand name
-              const brandName = prompt('Enter your brand name:');
-              if (!brandName || brandName.trim() === '') {
-                console.log('❌ Brand creation cancelled - no name provided');
-                return;
-              }
-              
-              try {
-                console.log('💾 Creating brand in Supabase:', brandName);
-                
-                // Create brand in Supabase (without owner_id since it's nullable)
-                const newBrand = await db.brands.create({
-                  brand_name: brandName.trim(),
-                  brand_slug: brandName.trim().toLowerCase().replace(/\s+/g, '-'),
-                  // owner_id: ANONYMOUS_USER_ID,  // Commented out - let it be NULL
-                  settings: {}
-                });
-                
-                console.log('✅ Brand created:', newBrand.id);
-                
-                // Set as selected brand
-                setSelectedBrandId(newBrand.id);
-                setSelectedBrandName(newBrand.brand_name);
-                
-                // Go to input form
-                navigateToView('input');
-              } catch (error: any) {
-                console.error('❌ Failed to create brand:', error);
-                alert(`Failed to create brand: ${error.message}`);
-              }
-            }}
-          />
+          <>
+            <BrandSelection
+              onSelectBrand={(brandId, brandName) => {
+                console.log('🎯 Selected brand:', brandName);
+                setSelectedBrandId(brandId);
+                setSelectedBrandName(brandName);
+                navigateToView('brand_dashboard');
+              }}
+              onCreateNew={() => setShowBrandModal(true)}
+            />
+            <CreateBrandModal
+              isOpen={showBrandModal}
+              onClose={() => setShowBrandModal(false)}
+              isCreating={isBrandCreating}
+              onCreate={async (brandData) => {
+                setIsBrandCreating(true);
+                try {
+                  console.log('💾 Creating brand in Supabase:', brandData.brand_name);
+                  const newBrand = await db.brands.create({
+                    brand_name: brandData.brand_name,
+                    brand_slug: brandData.brand_name.toLowerCase().replace(/\s+/g, '-'),
+                    industry: brandData.industry,
+                    description: brandData.description,
+                    settings: {}
+                  });
+                  console.log('✅ Brand created:', newBrand.id);
+                  setSelectedBrandId(newBrand.id);
+                  setSelectedBrandName(newBrand.brand_name);
+                  setShowBrandModal(false);
+                  navigateToView('brand_dashboard');
+                } catch (error: any) {
+                  console.error('❌ Failed to create brand:', error);
+                  alert(`Failed to create brand: ${error.message}`);
+                } finally {
+                  setIsBrandCreating(false);
+                }
+              }}
+            />
+          </>
         )}
 
         {view === 'brand_dashboard' && selectedBrandId && (
@@ -1392,118 +1487,19 @@ Full content is now available in the dashboard.`);
         )}
 
         {view === 'checkpoint' && (
-          <div style={{ maxWidth: '900px', margin: '0 auto', padding: '40px 20px' }}>
-            {/* Phase Header */}
-            <div className="bg-white rounded-2xl shadow-lg p-6 mb-6 border border-indigo-100">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h2 className="text-2xl font-bold text-slate-900">
-                    {currentPhase === 'phase1' ? 'Phase 1: Market Research Complete' :
-                     currentPhase === 'phase2' ? 'Phase 2: Strategy Synthesis Complete' :
-                     currentPhase === 'phase3' ? 'Phase 3: Execution Plan Complete' :
-                     'Phase Review'}
-                  </h2>
-                  <p className="text-sm text-slate-500 mt-1">
-                    {currentPhase === 'phase1' ? 'Review the market intelligence findings before we build your strategy.' :
-                     currentPhase === 'phase2' ? 'Review your brand positioning and messaging before tactical planning.' :
-                     currentPhase === 'phase3' ? 'Review the execution framework before final compilation.' :
-                     'Review the results and proceed to the next phase.'}
-                  </p>
-                </div>
-                <div className="flex gap-2">
-                  {sharedState.rendered_html && (
-                    <button
-                      onClick={() => exportToPDF(sharedState.rendered_html || '', getPhaseFilename(currentPhase))}
-                      className="px-4 py-2 bg-rose-600 text-white text-sm font-semibold rounded-lg hover:bg-rose-700 transition"
-                    >
-                      Download PDF
-                    </button>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* Rendered HTML view */}
-            {sharedState.rendered_html && (
-              <div
-                className="bg-white rounded-2xl shadow-md p-8 mb-6"
-                dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(sharedState.rendered_html || '') }}
-              />
-            )}
-
-            {/* Fallback: Structured data view when rendering fails */}
-            {!sharedState.rendered_html && (() => {
-              const phaseData = currentPhase === 'phase1' ? sharedState.phase_1_outputs :
-                               currentPhase === 'phase2' ? sharedState.phase_2_outputs :
-                               sharedState.phase_3_outputs;
-              const entries = Object.entries(phaseData || {});
-
-              return entries.length > 0 ? (
-                <div className="space-y-4 mb-6">
-                  {entries.map(([key, value]) => (
-                    <div key={key} className="bg-white rounded-2xl shadow-md p-6 border border-slate-100">
-                      <h3 className="text-lg font-bold text-slate-800 capitalize mb-3 border-b border-slate-100 pb-2">
-                        {key.replace(/_/g, ' ')}
-                      </h3>
-                      <div className="text-sm text-slate-700 space-y-2">
-                        {typeof value === 'object' && value !== null ? (
-                          Object.entries(value as Record<string, any>).map(([k, v]) => (
-                            <div key={k} className="py-1.5">
-                              <span className="font-semibold text-slate-600 capitalize">{k.replace(/_/g, ' ')}: </span>
-                              <span className="text-slate-800">
-                                {Array.isArray(v) ? v.join(', ') :
-                                 typeof v === 'object' && v !== null ? JSON.stringify(v, null, 2) :
-                                 String(v)}
-                              </span>
-                            </div>
-                          ))
-                        ) : (
-                          <p>{String(value)}</p>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                  <button
-                    onClick={async () => {
-                      navigateToView('processing');
-                      await triggerUIRender(phaseData, `Retry ${currentPhase} Render`);
-                      navigateToView('checkpoint');
-                    }}
-                    className="text-sm text-indigo-600 hover:text-indigo-800 font-medium"
-                  >
-                    Try formatted view
-                  </button>
-                </div>
-              ) : (
-                <div className="bg-amber-50 border border-amber-200 rounded-xl p-6 mb-6 text-center">
-                  <p className="text-amber-800 font-medium">No data available for this phase yet.</p>
-                </div>
-              );
-            })()}
-
-            {/* Action Buttons */}
-            <div className="flex gap-4 justify-center">
-              <button
-                onClick={() => {
-                  (window as any).onCheckpointAdjust?.();
-                }}
-                className="px-6 py-3 bg-slate-100 text-slate-700 font-semibold rounded-xl hover:bg-slate-200 transition"
-              >
-                Adjust Inputs
-              </button>
-              <button
-                onClick={() => {
-                  (window as any).onCheckpointContinue?.();
-                }}
-                className="px-8 py-3 bg-indigo-600 text-white font-bold rounded-xl shadow-lg hover:bg-indigo-700 transition"
-              >
-                {currentPhase === 'phase1' ? 'Proceed to Strategy Synthesis' :
-                 currentPhase === 'phase2' ? 'Proceed to Execution Planning' :
-                 currentPhase === 'phase3' ? 'Compile Final Plan' :
-                 'Continue'}
-              </button>
-            </div>
-          </div>
+          <PhaseCheckpoint
+            phaseNumber={currentPhase === 'phase1' ? 1 : currentPhase === 'phase2' ? 2 : 3}
+            phaseData={
+              currentPhase === 'phase1' ? sharedState.phase_1_outputs :
+              currentPhase === 'phase2' ? sharedState.phase_2_outputs :
+              sharedState.phase_3_outputs
+            }
+            onContinue={() => (window as any).onCheckpointContinue?.()}
+            onAdjust={() => (window as any).onCheckpointAdjust?.()}
+            onRetryAgent={retryAgent}
+            renderedHtml={sharedState.rendered_html ? DOMPurify.sanitize(sharedState.rendered_html) : undefined}
+            onExportPDF={sharedState.rendered_html ? () => exportToPDF(sharedState.rendered_html || '', getPhaseFilename(currentPhase)) : undefined}
+          />
         )}
 
         {(view === 'tone_selection') && sharedState.rendered_html && (
