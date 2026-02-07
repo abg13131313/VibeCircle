@@ -24,14 +24,23 @@ export interface UserInput {
     known_competitors?: string[];
     differentiation: string;
   };
+  brand_identity: {
+    brand_values: string[];
+    brand_promise: string;
+    brand_story: string;
+    tone_keywords: string[];
+    visual_style_preference: string;
+  };
   brand_personality: {
     communication_style: string;
     content_creator: string;
     available_time?: string;
   };
   current_state: {
-    active_channels?: string[];
+    active_channels: string[];
     biggest_challenge?: string;
+    current_audience_size?: string;
+    content_frequency?: string;
   };
   monthly_budget?: number;
 }
