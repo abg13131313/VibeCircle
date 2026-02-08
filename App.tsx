@@ -21,6 +21,7 @@ import { scrapeWebsite, formatScrapedDataForAI } from './services/websiteScraper
 import DOMPurify from 'dompurify';
 import PhaseCheckpoint from './components/PhaseCheckpoint';
 import CreateBrandModal from './components/CreateBrandModal';
+import PhaseNavigator from './components/PhaseNavigator';
 
 // New Marketing Command Center Components
 import ContentEditor from './components/ContentEditor';
@@ -128,6 +129,10 @@ function AppContent({ initialView }: AppContentProps) {
   // Brand creation modal state
   const [showBrandModal, setShowBrandModal] = useState(false);
   const [isBrandCreating, setIsBrandCreating] = useState(false);
+
+  // Phase navigation & versioning state
+  const [phaseVersions, setPhaseVersions] = useState<Record<string, number>>({});
+  const [phaseHistory, setPhaseHistory] = useState<Record<string, any[]>>({});
 
   // Temporary anonymous user ID (until auth is implemented)
   const ANONYMOUS_USER_ID = '00000000-0000-0000-0000-000000000000';
@@ -354,6 +359,133 @@ function AppContent({ initialView }: AppContentProps) {
       updateAgent(agentId, { status: 'error', error: e.message });
     }
   }, [updateAgent, currentStrategyId]);
+
+  // Compute completed phases based on sharedState
+  const getCompletedPhases = (): Set<string> => {
+    const completed = new Set<string>();
+    if (sharedState.product_snapshot) completed.add('phase0');
+    if (sharedState.phase_1_outputs && Object.keys(sharedState.phase_1_outputs).length > 0) completed.add('phase1');
+    if (sharedState.phase_2_outputs && Object.keys(sharedState.phase_2_outputs).length > 0) completed.add('phase2');
+    if (sharedState.phase_3_outputs && Object.keys(sharedState.phase_3_outputs).length > 0) completed.add('phase3');
+    if (sharedState.final_plan) completed.add('phase4');
+    if (sharedState.selected_tone || sharedState.execution_layer?.daily_content) completed.add('phase5');
+    return completed;
+  };
+
+  // Get current phase identifier from currentPhase state
+  const getCurrentPhaseId = (): string => {
+    if (view === 'input') return 'phase0';
+    if (view === 'tone_selection') return 'phase5';
+    if (view === 'execution_generation' || view === 'generatingDaily') return 'phase5';
+    if (view === 'command_center' || view === 'roadmap_360' || view === 'master_calendar') return 'phase5';
+    if (currentPhase === 'phase1') return 'phase1';
+    if (currentPhase === 'phase2') return 'phase2';
+    if (currentPhase === 'phase3') return 'phase3';
+    if (currentPhase === 'execution') return 'phase4';
+    return 'phase0';
+  };
+
+  // Navigate to a specific phase checkpoint
+  const navigateToPhase = (phaseId: string) => {
+    console.log(`🧭 Navigating to phase: ${phaseId}`);
+    switch (phaseId) {
+      case 'phase0':
+        navigateToView('input');
+        break;
+      case 'phase1':
+        setCurrentPhase('phase1');
+        navigateToView('checkpoint');
+        break;
+      case 'phase2':
+        setCurrentPhase('phase2');
+        navigateToView('checkpoint');
+        break;
+      case 'phase3':
+        setCurrentPhase('phase3');
+        navigateToView('checkpoint');
+        break;
+      case 'phase4':
+        if (sharedState.brand_tone_options) {
+          navigateToView('tone_selection');
+        } else if (sharedState.final_plan) {
+          setCurrentPhase('phase3');
+          navigateToView('checkpoint');
+        }
+        break;
+      case 'phase5':
+        if (sharedState.content_360_roadmap || sharedState.execution_layer?.daily_content) {
+          navigateToView('command_center');
+        } else if (sharedState.brand_tone_options) {
+          navigateToView('tone_selection');
+        }
+        break;
+    }
+  };
+
+  // Restart a specific phase - saves current data as version and re-runs
+  const handlePhaseRestart = (phaseId: string) => {
+    console.log(`🔄 Restarting phase: ${phaseId}`);
+    const inputData = lastInputData || sharedState.user_input;
+    if (!inputData) {
+      console.error('❌ No input data available for phase restart');
+      navigateToView('input');
+      return;
+    }
+
+    const phaseNum = parseInt(phaseId.replace('phase', ''));
+
+    // Save current version to history
+    const saveVersionToHistory = (key: string, data: any) => {
+      if (data && Object.keys(data).length > 0) {
+        setPhaseHistory(prev => ({
+          ...prev,
+          [key]: [...(prev[key] || []), data],
+        }));
+        setPhaseVersions(prev => ({
+          ...prev,
+          [key]: (prev[key] || 1) + 1,
+        }));
+      }
+    };
+
+    orchestrationRunningRef.current = false;
+
+    if (phaseNum === 0 || phaseNum === 1) {
+      saveVersionToHistory('phase1', stateRef.current.phase_1_outputs);
+      setSharedState(prev => ({ ...prev, phase_1_outputs: {}, product_snapshot: null, rendered_html: '' }));
+      const resetIds = [AgentID.ORCHESTRATOR, AgentID.MARKET_INTEL, AgentID.COMPETITOR_ANALYSIS, AgentID.AUDIENCE_DISCOVERY, AgentID.CHANNEL_INTEL, AgentID.TREND_DETECTION];
+      resetIds.forEach(id => updateAgent(id, { status: 'pending', error: undefined, output: undefined }));
+      if (currentStrategyId) {
+        resumeOrchestration(inputData, currentStrategyId);
+      } else {
+        startOrchestration(inputData);
+      }
+    } else if (phaseNum === 2) {
+      saveVersionToHistory('phase2', stateRef.current.phase_2_outputs);
+      setSharedState(prev => ({ ...prev, phase_2_outputs: {}, rendered_html: '' }));
+      [AgentID.POSITIONING, AgentID.MESSAGING, AgentID.NARRATIVE, AgentID.CAMPAIGN].forEach(id => updateAgent(id, { status: 'pending', error: undefined, output: undefined }));
+      proceedToStrategy();
+    } else if (phaseNum === 3) {
+      saveVersionToHistory('phase3', stateRef.current.phase_3_outputs);
+      setSharedState(prev => ({ ...prev, phase_3_outputs: {}, rendered_html: '' }));
+      [AgentID.CONTENT, AgentID.COMMUNITY, AgentID.PERFORMANCE].forEach(id => updateAgent(id, { status: 'pending', error: undefined, output: undefined }));
+      proceedToTactics();
+    } else if (phaseNum === 4) {
+      saveVersionToHistory('phase4', stateRef.current.final_plan);
+      setSharedState(prev => ({ ...prev, final_plan: null, brand_tone_options: undefined, rendered_html: '' }));
+      updateAgent('final_compilation', { status: 'pending', error: undefined, output: undefined });
+      updateAgent(AgentID.BRAND_TONE_CURATOR, { status: 'pending', error: undefined, output: undefined });
+      proceedToCompilation();
+    } else if (phaseNum === 5) {
+      saveVersionToHistory('phase5', stateRef.current.execution_layer);
+      setSharedState(prev => ({ ...prev, execution_layer: undefined, content_360_roadmap: undefined, selected_tone: undefined, rendered_html: '' }));
+      [AgentID.BRAND_TONE_CURATOR, AgentID.DAILY_CONTENT_SCHEDULER, AgentID.VISUAL_CONCEPTOR, AgentID.PACKAGE_ASSEMBLER].forEach(id => updateAgent(id, { status: 'pending', error: undefined, output: undefined }));
+      proceedToCompilation();
+    }
+  };
+
+  // Whether to show the phase navigator bar
+  const showPhaseNavigator = view !== 'brand_selection' && view !== 'brand_dashboard' && sharedState.user_input !== null;
 
   const triggerUIRender = async (data: any, contextDescription: string): Promise<boolean> => {
     const maxAttempts = 3;
@@ -1368,6 +1500,17 @@ Full content is now available in the dashboard.`);
         </div>
       </nav>
 
+      {/* Phase Navigator Bar - always visible when in a campaign */}
+      {showPhaseNavigator && (
+        <PhaseNavigator
+          currentPhase={getCurrentPhaseId()}
+          completedPhases={getCompletedPhases()}
+          onNavigateToPhase={navigateToPhase}
+          onRestartPhase={handlePhaseRestart}
+          phaseVersions={phaseVersions}
+        />
+      )}
+
       <main className="px-6 py-12">
         {view === 'brand_selection' && (
           <>
@@ -1565,29 +1708,17 @@ Full content is now available in the dashboard.`);
             onAdjust={() => (window as any).onCheckpointAdjust?.()}
             onRetryAgent={retryAgent}
             onRestartPhase={() => {
-              console.log(`🔄 Restarting ${currentPhase}...`);
-              // Clear the phase outputs and re-run
-              if (currentPhase === 'phase1') {
-                setSharedState(prev => ({ ...prev, phase_1_outputs: {}, rendered_html: '' }));
-                // Reset phase 1 agents
-                [AgentID.MARKET_INTEL, AgentID.COMPETITOR_ANALYSIS, AgentID.AUDIENCE_DISCOVERY, AgentID.CHANNEL_INTEL, AgentID.TREND_DETECTION].forEach(id => updateAgent(id, { status: 'pending', error: undefined, output: undefined }));
-                // Re-run: resumeOrchestration will re-trigger phase 1 via the pipeline
-                const inputData = lastInputData || sharedState.user_input;
-                if (inputData && currentStrategyId) {
-                  resumeOrchestration(inputData, currentStrategyId);
-                } else if (inputData) {
-                  startOrchestration(inputData);
-                }
-              } else if (currentPhase === 'phase2') {
-                setSharedState(prev => ({ ...prev, phase_2_outputs: {}, rendered_html: '' }));
-                [AgentID.POSITIONING, AgentID.MESSAGING, AgentID.NARRATIVE, AgentID.CAMPAIGN].forEach(id => updateAgent(id, { status: 'pending', error: undefined, output: undefined }));
-                proceedToStrategy();
-              } else if (currentPhase === 'phase3') {
-                setSharedState(prev => ({ ...prev, phase_3_outputs: {}, rendered_html: '' }));
-                [AgentID.CONTENT, AgentID.COMMUNITY, AgentID.PERFORMANCE].forEach(id => updateAgent(id, { status: 'pending', error: undefined, output: undefined }));
-                proceedToTactics();
-              }
+              const phaseId = currentPhase === 'phase1' ? 'phase1' : currentPhase === 'phase2' ? 'phase2' : 'phase3';
+              handlePhaseRestart(phaseId);
             }}
+            onNavigateToPhase={(phaseNum) => navigateToPhase(`phase${phaseNum}`)}
+            completedPhases={(() => {
+              const completed: number[] = [];
+              if (Object.keys(sharedState.phase_1_outputs || {}).length > 0) completed.push(1);
+              if (Object.keys(sharedState.phase_2_outputs || {}).length > 0) completed.push(2);
+              if (Object.keys(sharedState.phase_3_outputs || {}).length > 0) completed.push(3);
+              return completed;
+            })()}
             renderedHtml={sharedState.rendered_html ? DOMPurify.sanitize(sharedState.rendered_html) : undefined}
             onExportPDF={sharedState.rendered_html ? () => exportToPDF(sharedState.rendered_html || '', getPhaseFilename(currentPhase)) : undefined}
           />
@@ -1897,7 +2028,7 @@ Full content is now available in the dashboard.`);
 
                   {/* Phase Reports */}
                   {sharedState.content_360_roadmap && (
-                    <PhaseReports sharedState={sharedState} />
+                    <PhaseReports sharedState={sharedState} onRestartPhase={(phaseNum) => handlePhaseRestart(`phase${phaseNum}`)} />
                   )}
                 </div>
               )}
