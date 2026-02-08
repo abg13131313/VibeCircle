@@ -389,8 +389,11 @@ const PhaseCheckpoint: React.FC<PhaseCheckpointProps> = ({
                 boxShadow: isExpanded ? '0 4px 12px rgba(0,0,0,0.06)' : '0 1px 3px rgba(0,0,0,0.03)',
               }}>
                 {/* Agent Header */}
-                <button
+                <div
+                  role="button"
+                  tabIndex={0}
                   onClick={() => toggleAgent(key)}
+                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleAgent(key); } }}
                   style={{
                     width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between',
                     padding: '14px 18px', border: 'none', cursor: 'pointer', textAlign: 'left',
@@ -442,7 +445,7 @@ const PhaseCheckpoint: React.FC<PhaseCheckpointProps> = ({
                       <i className="fas fa-chevron-down" style={{ fontSize: '10px', color: '#6B7280' }}></i>
                     </div>
                   </div>
-                </button>
+                </div>
 
                 {/* Agent Data */}
                 {isExpanded && hasData && (

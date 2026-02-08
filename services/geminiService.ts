@@ -16,21 +16,27 @@ const extractJSON = (text: string): any => {
     return JSON.parse(text);
   } catch (e) {
     console.log('⚠️ Direct JSON parse failed, attempting extraction...');
-    
-    // Try to find JSON in the text
-    // Look for content between first { and last }
+
+    // Try to find JSON in code blocks (```json ... ```)
+    const codeBlockMatch = text.match(/```(?:json)?\s*\n?([\s\S]*?)\n?```/);
+    if (codeBlockMatch) {
+      try {
+        return JSON.parse(codeBlockMatch[1].trim());
+      } catch (e2) {
+        console.log('⚠️ Code block JSON parse failed, trying brace extraction...');
+      }
+    }
+
+    // Try to find JSON object between first { and last }
     const firstBrace = text.indexOf('{');
     const lastBrace = text.lastIndexOf('}');
-    
+
     if (firstBrace !== -1 && lastBrace !== -1 && lastBrace > firstBrace) {
       const jsonStr = text.substring(firstBrace, lastBrace + 1);
-      
+
       try {
         return JSON.parse(jsonStr);
       } catch (e2) {
-        console.error('❌ Failed to parse extracted JSON:', e2);
-        console.error('Extracted text:', jsonStr.substring(0, 500));
-        
         // Try to fix common JSON issues
         const fixed = jsonStr
           .replace(/,(\s*[}\]])/g, '$1')  // Remove trailing commas
@@ -38,16 +44,59 @@ const extractJSON = (text: string): any => {
           .replace(/\n/g, '\\n')  // Escape newlines
           .replace(/\r/g, '\\r')  // Escape carriage returns
           .replace(/\t/g, '\\t');  // Escape tabs
-        
+
         try {
           return JSON.parse(fixed);
         } catch (e3) {
-          console.error('❌ Failed to parse fixed JSON:', e3);
-          throw new Error('Invalid JSON response from AI');
+          console.error('❌ Failed to parse extracted JSON:', e3);
+          console.error('Extracted text:', jsonStr.substring(0, 500));
         }
       }
     }
-    
+
+    // Try to find JSON array between first [ and last ]
+    const firstBracket = text.indexOf('[');
+    const lastBracket = text.lastIndexOf(']');
+
+    if (firstBracket !== -1 && lastBracket !== -1 && lastBracket > firstBracket) {
+      const jsonStr = text.substring(firstBracket, lastBracket + 1);
+      try {
+        return JSON.parse(jsonStr);
+      } catch (e4) {
+        console.error('❌ Failed to parse array JSON');
+      }
+    }
+
+    // Last resort: try to convert markdown text response into a structured JSON object
+    // This handles cases where Google Search grounding causes the model to return prose
+    console.log('⚠️ Attempting to wrap plain text response as structured JSON...');
+    const lines = text.split('\n').filter(l => l.trim());
+    if (lines.length > 0) {
+      const sections: Record<string, string[]> = {};
+      let currentSection = 'summary';
+      sections[currentSection] = [];
+
+      for (const line of lines) {
+        const headerMatch = line.match(/^\*\*(.+?)\*\*:?\s*$/);
+        if (headerMatch) {
+          currentSection = headerMatch[1].toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+          sections[currentSection] = [];
+        } else {
+          const bulletContent = line.replace(/^[\s*•\-]+/, '').trim();
+          if (bulletContent) {
+            sections[currentSection] = sections[currentSection] || [];
+            sections[currentSection].push(bulletContent);
+          }
+        }
+      }
+
+      // Only return if we actually extracted meaningful content
+      const totalItems = Object.values(sections).reduce((sum, arr) => sum + arr.length, 0);
+      if (totalItems > 0) {
+        return sections;
+      }
+    }
+
     throw new Error('No valid JSON found in response');
   }
 };
@@ -236,7 +285,7 @@ async function withRetry<T>(fn: () => Promise<T>, maxRetries = 5): Promise<T> {
       
       const errorMessage = (error?.message || "").toLowerCase();
       
-      // Match 503, 429, and common quota/rate limit strings (NOT 404 - model not found is permanent)
+      // Match 503, 429, common quota/rate limit strings, and JSON parse failures (NOT 404 - model not found is permanent)
       const isTransient =
         errorMessage.includes("503") ||
         errorMessage.includes("429") ||
@@ -244,7 +293,9 @@ async function withRetry<T>(fn: () => Promise<T>, maxRetries = 5): Promise<T> {
         errorMessage.includes("quota") ||
         errorMessage.includes("rate limit") ||
         errorMessage.includes("resource has been exhausted") ||
-        errorMessage.includes("exhausted");
+        errorMessage.includes("exhausted") ||
+        errorMessage.includes("no valid json found") ||
+        errorMessage.includes("invalid json response");
 
       // 404 "not found" is a permanent error (e.g. deprecated model) - do not retry
       const isPermanent =
@@ -287,7 +338,7 @@ export async function runAgent(agentId: AgentID | string, state: SharedState & {
   console.log('[TERMINAL] 📊 State keys:', Object.keys(state).join(', '));
   
   const systemInstructions: Record<string, string> = {
-    [AgentID.ORCHESTRATOR]: `You are the Orchestrator Agent. 
+    [AgentID.ORCHESTRATOR]: `You are the Orchestrator Agent.
 
 Analyze the intake data which may include:
 1. Manual user input (always present)
@@ -299,7 +350,7 @@ IMPORTANT:
 - If website scraping failed or no URL provided, work with manual input only
 - Flag any inconsistencies between manual input and scraped content
 
-Return JSON with keys: 
+Return JSON with keys:
 - product_name
 - category
 - key_features (merge manual + scraped)
@@ -307,11 +358,59 @@ Return JSON with keys:
 - target_audience_hints (merge manual + scraped)
 - data_sources: { manual_input: true/false, website_scraped: true/false, scraping_status: 'success'/'failed'/'not_attempted' }
 - data_quality_notes: any warnings or observations`,
-    [AgentID.MARKET_INTEL]: `You are the Market Intelligence Agent. Research trends/personas. Use googleSearch. Return JSON.`,
-    [AgentID.COMPETITOR_ANALYSIS]: `You are the Competitor Analysis Agent. Analyze landscape. Use googleSearch. Return JSON.`,
-    [AgentID.AUDIENCE_DISCOVERY]: `You are the Audience Discovery Agent. Find communities. Use googleSearch. Return JSON.`,
-    [AgentID.CHANNEL_INTEL]: `You are the Channel Intelligence Agent. Evaluate reach. Return JSON.`,
-    [AgentID.TREND_DETECTION]: `You are the Trend Detection Agent. Find 2025 news. Use googleSearch. Return JSON.`,
+    [AgentID.MARKET_INTEL]: `You are the Market Intelligence Agent. Research market trends, industry dynamics, and personas for the given product/brand using Google Search.
+
+CRITICAL: Your response MUST be valid JSON and nothing else. Do NOT include any markdown, explanations, or text outside the JSON object.
+
+Return a JSON object with these keys:
+{
+  "market_size": "estimated market size and growth rate",
+  "key_trends": ["trend 1", "trend 2", "trend 3"],
+  "industry_dynamics": "overview of industry forces",
+  "target_personas": [{"name": "persona name", "description": "who they are", "pain_points": ["pain 1"], "goals": ["goal 1"]}],
+  "opportunities": ["opportunity 1", "opportunity 2"],
+  "threats": ["threat 1", "threat 2"],
+  "data_sources": ["source 1", "source 2"]
+}`,
+    [AgentID.COMPETITOR_ANALYSIS]: `You are the Competitor Analysis Agent. Analyze the competitive landscape for the given product/brand using Google Search.
+
+CRITICAL: Your response MUST be valid JSON and nothing else. Do NOT include any markdown, explanations, or text outside the JSON object.
+
+Return a JSON object with these keys:
+{
+  "direct_competitors": [{"name": "competitor name", "description": "what they do", "strengths": ["strength 1"], "weaknesses": ["weakness 1"], "market_position": "their position"}],
+  "indirect_competitors": [{"name": "name", "description": "what they do"}],
+  "competitive_advantages": ["advantage 1", "advantage 2"],
+  "market_gaps": ["gap 1", "gap 2"],
+  "pricing_landscape": "overview of pricing in the market",
+  "differentiation_opportunities": ["opportunity 1", "opportunity 2"]
+}`,
+    [AgentID.AUDIENCE_DISCOVERY]: `You are the Audience Discovery Agent. Find target communities and audience segments for the given product/brand using Google Search.
+
+CRITICAL: Your response MUST be valid JSON and nothing else. Do NOT include any markdown, explanations, or text outside the JSON object.
+
+Return a JSON object with these keys:
+{
+  "primary_segments": [{"segment_name": "name", "description": "who they are", "size_estimate": "small/medium/large", "engagement_level": "high/medium/low", "where_they_gather": ["platform 1", "community 1"]}],
+  "online_communities": [{"name": "community name", "platform": "Reddit/Discord/etc", "relevance": "why relevant", "size": "approximate size"}],
+  "content_preferences": ["preference 1", "preference 2"],
+  "buying_triggers": ["trigger 1", "trigger 2"],
+  "audience_insights": "key findings about the target audience"
+}`,
+    [AgentID.CHANNEL_INTEL]: `You are the Channel Intelligence Agent. Evaluate marketing channel reach and effectiveness. Return JSON.`,
+    [AgentID.TREND_DETECTION]: `You are the Trend Detection Agent. Find current trends and news relevant to the given product/brand using Google Search.
+
+CRITICAL: Your response MUST be valid JSON and nothing else. Do NOT include any markdown, explanations, or text outside the JSON object.
+
+Return a JSON object with these keys:
+{
+  "current_trends": [{"trend": "trend name", "description": "what it is", "relevance": "why it matters for this product", "momentum": "growing/stable/declining"}],
+  "viral_content_patterns": ["pattern 1", "pattern 2"],
+  "seasonal_opportunities": ["opportunity 1", "opportunity 2"],
+  "emerging_technologies": ["tech 1", "tech 2"],
+  "industry_news": [{"headline": "news headline", "impact": "how it affects the market"}],
+  "recommended_actions": ["action 1", "action 2"]
+}`,
     [AgentID.POSITIONING]: `You are the Positioning Strategist. Create positioning. Return JSON.`,
     [AgentID.MESSAGING]: `You are the Messaging Architect. Map messages. Return JSON.`,
     [AgentID.NARRATIVE]: `You are the Narrative Designer. Story frameworks. Return JSON.`,
@@ -340,11 +439,11 @@ Detect if input is 'brand_tone_options', 'week_1_content_calendar', 'execution_p
 
   const prompts: Record<string, string> = {
     [AgentID.ORCHESTRATOR]: `Analyze intake: ${JSON.stringify(state.user_input)}. Create ProductSnapshot.`,
-    [AgentID.MARKET_INTEL]: `Research for: ${JSON.stringify(state.product_snapshot)}. Use googleSearch.`,
-    [AgentID.COMPETITOR_ANALYSIS]: `Competitors for: ${JSON.stringify(state.product_snapshot)}. Use googleSearch.`,
-    [AgentID.AUDIENCE_DISCOVERY]: `Communities for: ${JSON.stringify(state.phase_1_outputs)}.`,
-    [AgentID.CHANNEL_INTEL]: `Channels for: ${JSON.stringify(state.phase_1_outputs)}.`,
-    [AgentID.TREND_DETECTION]: `Trends for: ${state.product_snapshot?.category}.`,
+    [AgentID.MARKET_INTEL]: `Research market intelligence for: ${JSON.stringify(state.product_snapshot || state.user_input)}. Return ONLY valid JSON, no markdown or explanations.`,
+    [AgentID.COMPETITOR_ANALYSIS]: `Analyze competitors for: ${JSON.stringify(state.product_snapshot || state.user_input)}. Return ONLY valid JSON, no markdown or explanations.`,
+    [AgentID.AUDIENCE_DISCOVERY]: `Discover target audiences and communities for: ${JSON.stringify(state.product_snapshot || state.user_input)}. Return ONLY valid JSON, no markdown or explanations.`,
+    [AgentID.CHANNEL_INTEL]: `Evaluate marketing channels for: ${JSON.stringify(state.product_snapshot || state.user_input)}.`,
+    [AgentID.TREND_DETECTION]: `Find current trends for: ${state.product_snapshot?.category || JSON.stringify(state.user_input)}. Return ONLY valid JSON, no markdown or explanations.`,
     [AgentID.POSITIONING]: `Positioning from: ${JSON.stringify(state.phase_1_outputs)}.`,
     [AgentID.MESSAGING]: `Messaging from: ${JSON.stringify(state.phase_2_outputs)}.`,
     [AgentID.NARRATIVE]: `Narrative for: ${JSON.stringify(state.phase_2_outputs)}.`,
