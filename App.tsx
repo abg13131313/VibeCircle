@@ -931,11 +931,11 @@ function AppContent({ initialView }: AppContentProps) {
             channel_data: channelData,
             content: generatedContent,
             status: 'generated',
-            // created_by: ANONYMOUS_USER_ID,  // Commented out - let it be NULL
+            created_by: null,
             metadata: {
               suggestion: suggestion
             }
-          });
+          } as any);
           console.log('✅ Content saved to Supabase database');
           
           // Trigger calendar refresh by dispatching custom event

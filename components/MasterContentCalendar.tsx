@@ -101,7 +101,34 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
       window.removeEventListener('contentGenerated', handleContentGenerated);
     };
   }, [strategyId, refreshTrigger]); // Re-run when refreshTrigger changes
-  
+
+  // Merge in-memory generatedContent with database-loaded content
+  // This ensures content displays even when Supabase save fails (RLS/auth issues)
+  const mergedContent = React.useMemo(() => {
+    const merged: any = { ...loadedContent };
+
+    // Overlay in-memory generated content on top of database content
+    if (generatedContent && typeof generatedContent === 'object') {
+      Object.keys(generatedContent).forEach(key => {
+        const item = generatedContent[key];
+        if (item && item.channel_id) {
+          // Use channel_id as the key (matches eventId format used in calendar)
+          merged[item.channel_id] = {
+            channel_id: item.channel_id,
+            channel_type: item.channel_type,
+            channel_name: item.channel_name || item.channel_data?.channel_name,
+            channel_data: item.channel_data,
+            content: item.content,
+            generated_at: item.generated_at,
+            status: item.status || 'generated'
+          };
+        }
+      });
+    }
+
+    return merged;
+  }, [loadedContent, generatedContent]);
+
   // Auto-generate Instagram image when modal opens
   useEffect(() => {
     if (showContentModal && selectedEvent && selectedEvent.channel === 'Instagram' && selectedEvent.content) {
@@ -209,8 +236,8 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
         const eventId = `instagram_day_${day + 1}`;
         
         // Check if THIS SPECIFIC content exists (by exact eventId match)
-        const hasContent = !!loadedContent[eventId];
-        const contentData = loadedContent[eventId]?.content || null;
+        const hasContent = !!mergedContent[eventId];
+        const contentData = mergedContent[eventId]?.content || null;
         
         events.push({
           id: eventId,
@@ -244,8 +271,8 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
           const eventId = `linkedin_week${week + 1}_post${idx + 1}`;
           
           // Check if THIS SPECIFIC content exists (by exact eventId match)
-          const hasContent = !!loadedContent[eventId];
-          const contentData = loadedContent[eventId]?.content || null;
+          const hasContent = !!mergedContent[eventId];
+          const contentData = mergedContent[eventId]?.content || null;
           
           events.push({
             id: eventId,
@@ -280,8 +307,8 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
         const eventId = `twitter_day_${day + 1}`;
         
         // Check if THIS SPECIFIC content exists (by exact eventId match)
-        const hasContent = !!loadedContent[eventId];
-        const contentData = loadedContent[eventId]?.content || null;
+        const hasContent = !!mergedContent[eventId];
+        const contentData = mergedContent[eventId]?.content || null;
         
         events.push({
           id: eventId,
@@ -313,8 +340,8 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
         const eventId = `youtube_week${week + 1}`;
         
         // Check if THIS SPECIFIC content exists (by exact eventId match)
-        const hasContent = !!loadedContent[eventId];
-        const contentData = loadedContent[eventId]?.content || null;
+        const hasContent = !!mergedContent[eventId];
+        const contentData = mergedContent[eventId]?.content || null;
         
         events.push({
           id: eventId,
@@ -346,8 +373,8 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
         const eventId = `blog_post_${post + 1}`;
         
         // Check if THIS SPECIFIC content exists (by exact eventId match)
-        const hasContent = !!loadedContent[eventId];
-        const contentData = loadedContent[eventId]?.content || null;
+        const hasContent = !!mergedContent[eventId];
+        const contentData = mergedContent[eventId]?.content || null;
         
         events.push({
           id: eventId,
@@ -378,8 +405,8 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
         const eventId = `email_week${week + 1}`;
         
         // Check if THIS SPECIFIC content exists (by exact eventId match)
-        const hasContent = !!loadedContent[eventId];
-        const contentData = loadedContent[eventId]?.content || null;
+        const hasContent = !!mergedContent[eventId];
+        const contentData = mergedContent[eventId]?.content || null;
         
         events.push({
           id: eventId,
