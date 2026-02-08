@@ -1355,7 +1355,7 @@ Full content is now available in the dashboard.`);
               New Analysis
             </button>
           )}
-          {(view === 'input' || view === 'processing' || view === 'checkpoint') && selectedBrandName && (
+          {(view === 'input' || view === 'processing' || view === 'checkpoint' || view === 'tone_selection') && selectedBrandName && (
             <button 
               onClick={() => {
                 setView('brand_dashboard');
@@ -1474,6 +1474,41 @@ Full content is now available in the dashboard.`);
                   navigateToView('input');
                 }
               }}
+              onRestartPhase={(phaseNum) => {
+                console.log(`[TERMINAL] 🔄 Restart Phase ${phaseNum} clicked`);
+                orchestrationRunningRef.current = false;
+                const inputData = lastInputData || sharedState.user_input;
+                if (!inputData) {
+                  console.error('[TERMINAL] ❌ No input data available for phase restart');
+                  navigateToView('input');
+                  return;
+                }
+
+                if (phaseNum === 0 || phaseNum === 1) {
+                  // Reset orchestrator + phase 1 agents and re-run full pipeline
+                  setSharedState(prev => ({ ...prev, phase_1_outputs: {}, product_snapshot: null, rendered_html: '' }));
+                  const resetIds = [AgentID.ORCHESTRATOR, AgentID.MARKET_INTEL, AgentID.COMPETITOR_ANALYSIS, AgentID.AUDIENCE_DISCOVERY, AgentID.CHANNEL_INTEL, AgentID.TREND_DETECTION];
+                  resetIds.forEach(id => updateAgent(id, { status: 'pending', error: undefined, output: undefined }));
+                  if (currentStrategyId) {
+                    resumeOrchestration(inputData, currentStrategyId);
+                  } else {
+                    startOrchestration(inputData);
+                  }
+                } else if (phaseNum === 2) {
+                  setSharedState(prev => ({ ...prev, phase_2_outputs: {}, rendered_html: '' }));
+                  [AgentID.POSITIONING, AgentID.MESSAGING, AgentID.NARRATIVE, AgentID.CAMPAIGN].forEach(id => updateAgent(id, { status: 'pending', error: undefined, output: undefined }));
+                  proceedToStrategy();
+                } else if (phaseNum === 3) {
+                  setSharedState(prev => ({ ...prev, phase_3_outputs: {}, rendered_html: '' }));
+                  [AgentID.CONTENT, AgentID.COMMUNITY, AgentID.PERFORMANCE].forEach(id => updateAgent(id, { status: 'pending', error: undefined, output: undefined }));
+                  proceedToTactics();
+                } else if (phaseNum === 4) {
+                  setSharedState(prev => ({ ...prev, final_plan: null, rendered_html: '' }));
+                  updateAgent('final_compilation', { status: 'pending', error: undefined, output: undefined });
+                  updateAgent(AgentID.BRAND_TONE_CURATOR, { status: 'pending', error: undefined, output: undefined });
+                  proceedToCompilation();
+                }
+              }}
             />
           </div>
         )}
@@ -1484,8 +1519,8 @@ Full content is now available in the dashboard.`);
               <h2 className="text-3xl font-bold text-slate-900">Generating Content Pack</h2>
               <p className="text-slate-500">Collaborating across specialized agents.</p>
             </div>
-            <ProgressTracker 
-              agents={agents} 
+            <ProgressTracker
+              agents={agents}
               onRetry={() => {
                 console.log('[TERMINAL] 🔄 Restart button clicked - Restarting orchestration...');
                 setAgents(agents.map(agent => ({ ...agent, status: 'pending' })));
@@ -1496,6 +1531,14 @@ Full content is now available in the dashboard.`);
                   console.error('[TERMINAL] ❌ No input data available for restart');
                   alert('Please go back and fill in the form again.');
                   navigateToView('input');
+                }
+              }}
+              onRestartPhase={(phaseNum) => {
+                console.log(`[TERMINAL] 🔄 Restart Phase ${phaseNum} from execution_generation`);
+                if (phaseNum === 5) {
+                  // Restart content generation phase
+                  [AgentID.BRAND_TONE_CURATOR, AgentID.DAILY_CONTENT_SCHEDULER, AgentID.VISUAL_CONCEPTOR, AgentID.PACKAGE_ASSEMBLER].forEach(id => updateAgent(id, { status: 'pending', error: undefined, output: undefined }));
+                  proceedToCompilation();
                 }
               }}
             />
@@ -1550,9 +1593,81 @@ Full content is now available in the dashboard.`);
           />
         )}
 
-        {(view === 'tone_selection') && sharedState.rendered_html && (
-          <div className="max-w-6xl mx-auto bg-white rounded-3xl shadow-2xl overflow-hidden border border-slate-100 animate-in fade-in duration-500"
-               dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(sharedState.rendered_html) }} />
+        {(view === 'tone_selection') && (
+          <div className="max-w-6xl mx-auto space-y-6">
+            {/* Navigation Header */}
+            <div className="flex items-center justify-between">
+              <button
+                onClick={() => {
+                  console.log('← Back to checkpoint from tone selection');
+                  setCurrentPhase('phase3');
+                  navigateToView('checkpoint');
+                }}
+                className="px-5 py-2.5 bg-white border-2 border-slate-200 text-slate-700 font-semibold rounded-xl hover:bg-slate-50 transition flex items-center gap-2"
+              >
+                <i className="fas fa-arrow-left text-sm"></i>
+                Back to Review
+              </button>
+              <div className="text-center">
+                <h2 className="text-2xl font-bold text-slate-900">Select Your Brand Tone</h2>
+                <p className="text-sm text-slate-500 mt-1">Choose a tone below, then we'll generate your content</p>
+              </div>
+              <button
+                onClick={() => {
+                  console.log('⏭️ Skip tone selection - using default');
+                  const options = stateRef.current.brand_tone_options?.brand_tone_options || stateRef.current.brand_tone_options;
+                  const defaultTone = Array.isArray(options) && options.length > 0 ? options[0] : { tone_id: 'default', name: 'Professional' };
+                  selectToneAndGenerate(defaultTone);
+                }}
+                className="px-5 py-2.5 bg-indigo-600 text-white font-semibold rounded-xl hover:bg-indigo-700 transition flex items-center gap-2 shadow-lg shadow-indigo-200"
+              >
+                Skip & Use Default
+                <i className="fas fa-arrow-right text-sm"></i>
+              </button>
+            </div>
+
+            {/* Rendered tone options */}
+            {sharedState.rendered_html ? (
+              <div className="bg-white rounded-3xl shadow-2xl overflow-hidden border border-slate-100 animate-in fade-in duration-500"
+                   dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(sharedState.rendered_html) }} />
+            ) : (
+              <div className="bg-white rounded-3xl shadow-2xl border border-slate-100 p-12 text-center space-y-6">
+                <div className="w-16 h-16 bg-amber-100 rounded-full flex items-center justify-center text-amber-600 mx-auto">
+                  <i className="fas fa-palette text-2xl"></i>
+                </div>
+                <div>
+                  <h3 className="text-xl font-bold text-slate-900 mb-2">Tone Options Unavailable</h3>
+                  <p className="text-slate-500 mb-6">The visual display couldn't be rendered, but you can still proceed.</p>
+                </div>
+                <div className="flex justify-center gap-4">
+                  <button
+                    onClick={() => {
+                      // Retry rendering
+                      const toneData = stateRef.current.brand_tone_options;
+                      if (toneData) {
+                        triggerUIRender(toneData, "Brand Tone Selection Grid");
+                      }
+                    }}
+                    className="px-6 py-3 bg-slate-100 text-slate-700 font-semibold rounded-xl hover:bg-slate-200 transition flex items-center gap-2"
+                  >
+                    <i className="fas fa-redo text-sm"></i>
+                    Retry Rendering
+                  </button>
+                  <button
+                    onClick={() => {
+                      const options = stateRef.current.brand_tone_options?.brand_tone_options || stateRef.current.brand_tone_options;
+                      const defaultTone = Array.isArray(options) && options.length > 0 ? options[0] : { tone_id: 'default', name: 'Professional' };
+                      selectToneAndGenerate(defaultTone);
+                    }}
+                    className="px-6 py-3 bg-indigo-600 text-white font-semibold rounded-xl hover:bg-indigo-700 transition flex items-center gap-2 shadow-lg"
+                  >
+                    Continue with Default Tone
+                    <i className="fas fa-arrow-right text-sm"></i>
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
         )}
 
         {view === 'content_preview' && (

@@ -5,6 +5,7 @@ import { AgentProgress, AgentStatus } from '../types';
 interface Props {
   agents: AgentProgress[];
   onRetry?: () => void;
+  onRestartPhase?: (phaseNum: number) => void;
 }
 
 const PHASE_INFO: Record<number, { title: string; description: string; color: string; bgColor: string; borderColor: string }> = {
@@ -93,7 +94,7 @@ const getStatusLabel = (status: AgentStatus) => {
   }
 };
 
-const ProgressTracker: React.FC<Props> = ({ agents, onRetry }) => {
+const ProgressTracker: React.FC<Props> = ({ agents, onRetry, onRestartPhase }) => {
   const phases = [0, 1, 2, 3, 4, 5].map(phaseNum => ({
     ...PHASE_INFO[phaseNum],
     agents: agents.filter(a => a.phase === phaseNum),
@@ -176,6 +177,11 @@ const ProgressTracker: React.FC<Props> = ({ agents, onRetry }) => {
           const phaseRunning = phase.agents.some(a => a.status === 'running');
           const phaseDone = phaseCompleted === phaseTotal;
           const phasePercent = Math.round((phaseCompleted / phaseTotal) * 100);
+          const phaseHasErrors = phase.agents.some(a => a.status === 'error');
+          const phaseStuck = !phaseRunning && !phaseDone && phase.agents.every(a => a.status === 'idle' || a.status === 'pending');
+          // Show restart if: phase has errors, OR phase is stuck while a previous phase completed
+          const previousPhaseDone = phase.phaseNum === 0 ? true : phases.find(p => p.phaseNum === phase.phaseNum - 1)?.agents.every(a => a.status === 'completed');
+          const showPhaseRestart = onRestartPhase && (phaseHasErrors || (phaseStuck && previousPhaseDone && phase.phaseNum > 0));
 
           return (
             <div key={phase.phaseNum}
@@ -199,13 +205,24 @@ const ProgressTracker: React.FC<Props> = ({ agents, onRetry }) => {
                     <p className="text-xs text-slate-500 mt-0.5">{phase.description}</p>
                   </div>
                 </div>
-                <div className="text-right">
-                  <span className={`text-sm font-bold ${phaseDone ? 'text-emerald-600' : phaseRunning ? 'text-indigo-600' : 'text-slate-400'}`}>
-                    {phasePercent}%
-                  </span>
-                  <div className="w-24 bg-slate-100 rounded-full h-1.5 mt-1">
-                    <div className={`h-1.5 rounded-full transition-all duration-500 ${phaseDone ? 'bg-emerald-500' : 'bg-indigo-500'}`}
-                      style={{ width: `${phasePercent}%` }} />
+                <div className="flex items-center gap-3">
+                  {showPhaseRestart && (
+                    <button
+                      onClick={(e) => { e.stopPropagation(); onRestartPhase!(phase.phaseNum); }}
+                      className="px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold rounded-lg shadow-sm transition flex items-center gap-1.5"
+                    >
+                      <i className="fas fa-redo text-[10px]"></i>
+                      Restart Phase
+                    </button>
+                  )}
+                  <div className="text-right">
+                    <span className={`text-sm font-bold ${phaseDone ? 'text-emerald-600' : phaseRunning ? 'text-indigo-600' : phaseHasErrors ? 'text-rose-500' : 'text-slate-400'}`}>
+                      {phasePercent}%
+                    </span>
+                    <div className="w-24 bg-slate-100 rounded-full h-1.5 mt-1">
+                      <div className={`h-1.5 rounded-full transition-all duration-500 ${phaseDone ? 'bg-emerald-500' : phaseHasErrors ? 'bg-rose-500' : 'bg-indigo-500'}`}
+                        style={{ width: `${phasePercent}%` }} />
+                    </div>
                   </div>
                 </div>
               </div>
