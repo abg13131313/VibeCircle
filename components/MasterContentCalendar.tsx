@@ -1473,22 +1473,114 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
                   {/* BLOG */}
                   {selectedEvent.channel === 'Blog' && (
                     <div>
+                      {/* Blog Title */}
                       <div style={{ marginBottom: '24px' }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
                           <h3 style={{ fontSize: '16px', fontWeight: '700', color: '#374151', margin: 0 }}>📝 Blog Title</h3>
                           <button
-                            onClick={() => copyToClipboard(selectedEvent.content.blog_title)}
+                            onClick={() => copyToClipboard(selectedEvent.content.title || selectedEvent.content.blog_title || '')}
                             style={{ backgroundColor: colors.primary, color: 'white', padding: '6px 12px', border: 'none', borderRadius: '6px', fontSize: '12px', fontWeight: '600', cursor: 'pointer' }}
                           >
                             Copy
                           </button>
                         </div>
                         <div style={{ backgroundColor: '#F9FAFB', padding: '16px', borderRadius: '8px', fontSize: '18px', fontWeight: '700', color: '#1F2937', border: '2px solid #E5E7EB' }}>
-                          {selectedEvent.content.blog_title}
+                          {selectedEvent.content.title || selectedEvent.content.blog_title}
                         </div>
                       </div>
 
-                      {selectedEvent.content.full_article && (
+                      {/* Meta Description & Keywords */}
+                      {selectedEvent.content.meta_description && (
+                        <div style={{ marginBottom: '24px' }}>
+                          <h3 style={{ fontSize: '16px', fontWeight: '700', color: '#374151', margin: 0, marginBottom: '12px' }}>🔍 Meta Description</h3>
+                          <div style={{ backgroundColor: '#E0E7FF', padding: '16px', borderRadius: '8px', fontSize: '14px', color: '#3730A3', border: '1px solid #C7D2FE' }}>
+                            {selectedEvent.content.meta_description}
+                          </div>
+                          {selectedEvent.content.target_keyword && (
+                            <div style={{ marginTop: '8px', fontSize: '13px', color: colors.gray }}>
+                              Target keyword: <strong style={{ color: '#1F2937' }}>{selectedEvent.content.target_keyword}</strong>
+                              {selectedEvent.content.estimated_word_count && (
+                                <span> | {selectedEvent.content.estimated_word_count} words</span>
+                              )}
+                              {selectedEvent.content.estimated_read_time && (
+                                <span> | {selectedEvent.content.estimated_read_time}</span>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Full Article - structured format */}
+                      {(selectedEvent.content.introduction || selectedEvent.content.sections) && (
+                        <div style={{ marginBottom: '24px' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                            <h3 style={{ fontSize: '16px', fontWeight: '700', color: '#374151', margin: 0 }}>✍️ Full Article (Ready to Publish)</h3>
+                            <button
+                              onClick={() => {
+                                const intro = selectedEvent.content.introduction || '';
+                                const sections = (selectedEvent.content.sections || []).map((s: any) => {
+                                  let text = `## ${s.heading}\n\n${s.content}`;
+                                  if (s.subsections) {
+                                    s.subsections.forEach((sub: any) => {
+                                      text += `\n\n### ${sub.heading}\n\n${sub.content}`;
+                                    });
+                                  }
+                                  return text;
+                                }).join('\n\n');
+                                const conclusion = selectedEvent.content.conclusion || '';
+                                copyToClipboard(`# ${selectedEvent.content.title}\n\n${intro}\n\n${sections}\n\n## Conclusion\n\n${conclusion}`);
+                              }}
+                              style={{ backgroundColor: colors.primary, color: 'white', padding: '8px 16px', border: 'none', borderRadius: '6px', fontSize: '13px', fontWeight: '600', cursor: 'pointer' }}
+                            >
+                              📋 Copy Full Article
+                            </button>
+                          </div>
+
+                          {/* Introduction */}
+                          {selectedEvent.content.introduction && (
+                            <div style={{ backgroundColor: '#F9FAFB', padding: '20px', borderRadius: '8px', fontSize: '15px', lineHeight: '1.8', color: '#1F2937', whiteSpace: 'pre-wrap', border: '1px solid #E5E7EB', marginBottom: '16px' }}>
+                              {selectedEvent.content.introduction}
+                            </div>
+                          )}
+
+                          {/* Sections */}
+                          {selectedEvent.content.sections?.map((section: any, idx: number) => (
+                            <div key={idx} style={{ marginBottom: '20px' }}>
+                              <h4 style={{ fontSize: '18px', fontWeight: '700', color: '#1F2937', marginBottom: '12px', paddingBottom: '8px', borderBottom: '3px solid #10B981' }}>
+                                {section.heading}
+                              </h4>
+                              <div style={{ backgroundColor: '#F9FAFB', padding: '20px', borderRadius: '8px', fontSize: '15px', lineHeight: '1.8', color: '#1F2937', whiteSpace: 'pre-wrap', border: '1px solid #E5E7EB', marginBottom: '12px' }}>
+                                {section.content}
+                              </div>
+                              {section.subsections?.map((sub: any, subIdx: number) => (
+                                <div key={subIdx} style={{ marginLeft: '20px', marginTop: '12px' }}>
+                                  <h5 style={{ fontSize: '16px', fontWeight: '600', color: '#4B5563', marginBottom: '8px' }}>
+                                    {sub.heading}
+                                  </h5>
+                                  <div style={{ backgroundColor: 'white', padding: '16px', borderRadius: '8px', fontSize: '14px', lineHeight: '1.7', color: '#1F2937', whiteSpace: 'pre-wrap', border: '1px solid #E5E7EB' }}>
+                                    {sub.content}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          ))}
+
+                          {/* Conclusion */}
+                          {selectedEvent.content.conclusion && (
+                            <div style={{ marginTop: '16px' }}>
+                              <h4 style={{ fontSize: '18px', fontWeight: '700', color: '#1F2937', marginBottom: '12px', paddingBottom: '8px', borderBottom: '3px solid #10B981' }}>
+                                Conclusion
+                              </h4>
+                              <div style={{ backgroundColor: '#F9FAFB', padding: '20px', borderRadius: '8px', fontSize: '15px', lineHeight: '1.8', color: '#1F2937', whiteSpace: 'pre-wrap', border: '1px solid #E5E7EB' }}>
+                                {selectedEvent.content.conclusion}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Fallback: full_article field (legacy format) */}
+                      {selectedEvent.content.full_article && !selectedEvent.content.sections && (
                         <div style={{ marginBottom: '24px' }}>
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
                             <h3 style={{ fontSize: '16px', fontWeight: '700', color: '#374151', margin: 0 }}>✍️ Full Article (Ready to Publish)</h3>
@@ -1501,6 +1593,20 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
                           </div>
                           <div style={{ backgroundColor: '#F9FAFB', padding: '20px', borderRadius: '8px', fontSize: '15px', lineHeight: '1.8', color: '#1F2937', whiteSpace: 'pre-wrap', border: '1px solid #E5E7EB', maxHeight: '500px', overflow: 'auto' }}>
                             {selectedEvent.content.full_article}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* SEO Info */}
+                      {selectedEvent.content.secondary_keywords && (
+                        <div style={{ marginBottom: '24px' }}>
+                          <h3 style={{ fontSize: '16px', fontWeight: '700', color: '#374151', margin: 0, marginBottom: '12px' }}>🏷️ Secondary Keywords</h3>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                            {selectedEvent.content.secondary_keywords.map((kw: string, idx: number) => (
+                              <span key={idx} style={{ backgroundColor: '#F3F4F6', color: '#4B5563', padding: '6px 12px', borderRadius: '6px', fontSize: '13px', fontWeight: '500' }}>
+                                {kw}
+                              </span>
+                            ))}
                           </div>
                         </div>
                       )}
