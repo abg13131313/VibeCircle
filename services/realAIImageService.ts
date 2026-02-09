@@ -37,54 +37,30 @@ export async function generateRealAIImage(
     console.log('⏳ Calling Gemini API...');
     console.log('🤖 Full prompt:', fullPrompt);
     
-    // Use Gemini's imagen endpoint
-    const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash-exp:generateContent?key=' + apiKey, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        contents: [{
-          parts: [{
-            text: `Generate a professional Instagram image based on this description. Return ONLY the image, no text overlays:\n\n${fullPrompt}`
-          }]
-        }],
-        generationConfig: {
-          temperature: 0.9,
-          topK: 40,
-          topP: 0.95,
-        }
-      })
+    // Use Gemini's native image generation via SDK
+    const response = await genAI.models.generateContent({
+      model: 'gemini-2.0-flash-exp',
+      contents: `Generate a professional Instagram image based on this description. Return ONLY the image, no text overlays:\n\n${fullPrompt}`,
+      config: {
+        responseModalities: ['IMAGE', 'TEXT'],
+        temperature: 0.9,
+      }
     });
-    
-    console.log('📊 API Response status:', response.status);
-    
-    if (!response.ok) {
-      const errorText = await response.text();
-      console.error('❌ API Error:', errorText);
-      throw new Error(`Gemini API error: ${response.status}`);
-    }
-    
-    const result = await response.json();
-    console.log('📊 Response received:', result);
 
     // Extract image data from the response
-    const candidates = result.candidates;
-    if (candidates && candidates.length > 0) {
-      const parts = candidates[0].content?.parts;
-      if (parts) {
-        for (const part of parts) {
-          if (part.inlineData?.mimeType?.startsWith('image/')) {
-            const base64Data = part.inlineData.data;
-            const mimeType = part.inlineData.mimeType;
-            const imageUrl = `data:${mimeType};base64,${base64Data}`;
-            return {
-              imageUrl,
-              requestId: `gemini-${Date.now()}`,
-              service: 'gemini' as const,
-              prompt_used: fullPrompt
-            };
-          }
+    const parts = response.candidates?.[0]?.content?.parts;
+    if (parts) {
+      for (const part of parts) {
+        if ((part as any).inlineData?.mimeType?.startsWith('image/')) {
+          const base64Data = (part as any).inlineData.data;
+          const mimeType = (part as any).inlineData.mimeType;
+          const imageUrl = `data:${mimeType};base64,${base64Data}`;
+          return {
+            imageUrl,
+            requestId: `gemini-${Date.now()}`,
+            service: 'gemini' as const,
+            prompt_used: fullPrompt
+          };
         }
       }
     }

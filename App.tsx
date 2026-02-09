@@ -22,6 +22,7 @@ import DOMPurify from 'dompurify';
 import PhaseCheckpoint from './components/PhaseCheckpoint';
 import CreateBrandModal from './components/CreateBrandModal';
 import PhaseNavigator from './components/PhaseNavigator';
+import BrandToneSelector from './components/BrandToneSelector';
 
 // New Marketing Command Center Components
 import ContentEditor from './components/ContentEditor';
@@ -1511,7 +1512,166 @@ Full content is now available in the dashboard.`);
         />
       )}
 
-      <main className="px-6 py-12">
+      <main className="px-6 py-12" style={{ display: 'flex', gap: '0' }}>
+        {/* Fixed Workflow Sidebar - visible during strategy creation phases */}
+        {(view === 'processing' || view === 'checkpoint' || view === 'tone_selection' || view === 'execution_generation' || view === 'generatingDaily' || view === 'content_preview') && (
+          <div style={{
+            width: '260px',
+            minWidth: '260px',
+            background: '#0F172A',
+            borderRadius: '20px',
+            padding: '24px 0',
+            position: 'sticky',
+            top: '100px',
+            height: 'fit-content',
+            maxHeight: 'calc(100vh - 120px)',
+            overflowY: 'auto',
+            marginRight: '24px',
+            boxShadow: '0 8px 32px rgba(15,23,42,0.2)',
+            flexShrink: 0,
+          }}>
+            {/* Brand Info */}
+            <div style={{ padding: '0 20px 20px', borderBottom: '1px solid #1E293B' }}>
+              <div style={{ fontSize: '10px', fontWeight: '800', color: '#6366F1', letterSpacing: '1.5px', textTransform: 'uppercase', marginBottom: '6px' }}>
+                Strategy Builder
+              </div>
+              <div style={{ fontSize: '14px', fontWeight: '700', color: 'white', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {selectedBrandName || sharedState.user_input?.brand_name || 'New Campaign'}
+              </div>
+            </div>
+
+            {/* Workflow Steps */}
+            <div style={{ padding: '16px 12px' }}>
+              {[
+                { id: 'intake', label: 'Intake', icon: 'fa-clipboard-list', phase: 'phase0', views: ['input'] },
+                { id: 'research', label: 'Research', icon: 'fa-search', phase: 'phase1', views: ['processing'] },
+                { id: 'strategy', label: 'Strategy', icon: 'fa-chess', phase: 'phase2', views: ['processing'] },
+                { id: 'execution', label: 'Execution Plan', icon: 'fa-tasks', phase: 'phase3', views: ['processing', 'checkpoint'] },
+                { id: 'compile', label: 'Compile', icon: 'fa-layer-group', phase: 'phase4', views: ['processing'] },
+                { id: 'tone', label: 'Brand Tone', icon: 'fa-palette', phase: 'phase5', views: ['tone_selection'] },
+                { id: 'content', label: 'Content Generation', icon: 'fa-magic', phase: 'phase5', views: ['execution_generation', 'generatingDaily'] },
+              ].map((step) => {
+                const completedPhases = getCompletedPhases();
+                const currentPhaseId = getCurrentPhaseId();
+                const isCompleted = completedPhases.has(step.phase) && (
+                  step.id !== 'tone' || sharedState.selected_tone
+                ) && (
+                  step.id !== 'content' || sharedState.execution_layer?.daily_content
+                );
+                const isCurrent = step.views.includes(view) || (
+                  view === 'processing' && currentPhaseId === step.phase
+                );
+                const isActive = isCurrent && !isCompleted;
+
+                return (
+                  <div
+                    key={step.id}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '12px',
+                      padding: '10px 14px',
+                      borderRadius: '10px',
+                      marginBottom: '4px',
+                      background: isActive ? '#6366F1' : isCompleted ? 'rgba(16,185,129,0.1)' : 'transparent',
+                      transition: 'all 0.2s',
+                    }}
+                  >
+                    <div style={{
+                      width: '28px',
+                      height: '28px',
+                      borderRadius: '8px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      fontSize: '12px',
+                      background: isCompleted ? '#10B981' : isActive ? 'rgba(255,255,255,0.2)' : '#1E293B',
+                      color: isCompleted || isActive ? 'white' : '#64748B',
+                      flexShrink: 0,
+                    }}>
+                      {isCompleted ? (
+                        <i className="fas fa-check" />
+                      ) : (
+                        <i className={`fas ${step.icon}`} />
+                      )}
+                    </div>
+                    <span style={{
+                      fontSize: '13px',
+                      fontWeight: '600',
+                      color: isActive ? 'white' : isCompleted ? '#10B981' : '#94A3B8',
+                    }}>
+                      {step.label}
+                    </span>
+                    {isActive && (
+                      <div style={{
+                        marginLeft: 'auto',
+                        width: '8px',
+                        height: '8px',
+                        borderRadius: '50%',
+                        background: '#FCD34D',
+                        animation: 'pulse 2s infinite',
+                      }} />
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Current Status */}
+            <div style={{ padding: '16px 20px', borderTop: '1px solid #1E293B', marginTop: '8px' }}>
+              <div style={{ fontSize: '11px', fontWeight: '700', color: '#64748B', textTransform: 'uppercase', letterSpacing: '1px', marginBottom: '8px' }}>
+                Current Status
+              </div>
+              <div style={{
+                fontSize: '13px',
+                fontWeight: '600',
+                color: '#E2E8F0',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+              }}>
+                <div style={{
+                  width: '8px',
+                  height: '8px',
+                  borderRadius: '50%',
+                  background: view === 'tone_selection' ? '#F59E0B' : '#6366F1',
+                  animation: 'pulse 2s infinite',
+                }} />
+                {view === 'processing' && 'Agents working...'}
+                {view === 'checkpoint' && 'Review required'}
+                {view === 'tone_selection' && 'Select brand tone'}
+                {view === 'execution_generation' && 'Generating content...'}
+                {view === 'generatingDaily' && 'Creating daily content...'}
+                {view === 'content_preview' && 'Preview ready'}
+              </div>
+            </div>
+
+            {/* Back button */}
+            {selectedBrandName && (
+              <div style={{ padding: '12px 12px 0', borderTop: '1px solid #1E293B', marginTop: '8px' }}>
+                <button
+                  onClick={() => setView('brand_dashboard')}
+                  style={{
+                    width: '100%',
+                    padding: '10px',
+                    borderRadius: '10px',
+                    border: '1px solid #334155',
+                    background: 'transparent',
+                    color: '#94A3B8',
+                    cursor: 'pointer',
+                    fontSize: '12px',
+                    fontWeight: '600',
+                  }}
+                >
+                  &#8592; Back to {selectedBrandName}
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Main Content Area */}
+        <div style={{ flex: 1, minWidth: 0 }}>
         {view === 'brand_selection' && (
           <>
             <BrandSelection
@@ -1724,82 +1884,30 @@ Full content is now available in the dashboard.`);
           />
         )}
 
-        {(view === 'tone_selection') && (
-          <div className="max-w-6xl mx-auto space-y-6">
-            {/* Navigation Header */}
-            <div className="flex items-center justify-between">
-              <button
-                onClick={() => {
-                  console.log('← Back to checkpoint from tone selection');
-                  setCurrentPhase('phase3');
-                  navigateToView('checkpoint');
-                }}
-                className="px-5 py-2.5 bg-white border-2 border-slate-200 text-slate-700 font-semibold rounded-xl hover:bg-slate-50 transition flex items-center gap-2"
-              >
-                <i className="fas fa-arrow-left text-sm"></i>
-                Back to Review
-              </button>
-              <div className="text-center">
-                <h2 className="text-2xl font-bold text-slate-900">Select Your Brand Tone</h2>
-                <p className="text-sm text-slate-500 mt-1">Choose a tone below, then we'll generate your content</p>
-              </div>
-              <button
-                onClick={() => {
-                  console.log('⏭️ Skip tone selection - using default');
-                  const options = stateRef.current.brand_tone_options?.brand_tone_options || stateRef.current.brand_tone_options;
-                  const defaultTone = Array.isArray(options) && options.length > 0 ? options[0] : { tone_id: 'default', name: 'Professional' };
-                  selectToneAndGenerate(defaultTone);
-                }}
-                className="px-5 py-2.5 bg-indigo-600 text-white font-semibold rounded-xl hover:bg-indigo-700 transition flex items-center gap-2 shadow-lg shadow-indigo-200"
-              >
-                Skip & Use Default
-                <i className="fas fa-arrow-right text-sm"></i>
-              </button>
-            </div>
-
-            {/* Rendered tone options */}
-            {sharedState.rendered_html ? (
-              <div className="bg-white rounded-3xl shadow-2xl overflow-hidden border border-slate-100 animate-in fade-in duration-500"
-                   dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(sharedState.rendered_html) }} />
-            ) : (
-              <div className="bg-white rounded-3xl shadow-2xl border border-slate-100 p-12 text-center space-y-6">
-                <div className="w-16 h-16 bg-amber-100 rounded-full flex items-center justify-center text-amber-600 mx-auto">
-                  <i className="fas fa-palette text-2xl"></i>
-                </div>
-                <div>
-                  <h3 className="text-xl font-bold text-slate-900 mb-2">Tone Options Unavailable</h3>
-                  <p className="text-slate-500 mb-6">The visual display couldn't be rendered, but you can still proceed.</p>
-                </div>
-                <div className="flex justify-center gap-4">
-                  <button
-                    onClick={() => {
-                      // Retry rendering
-                      const toneData = stateRef.current.brand_tone_options;
-                      if (toneData) {
-                        triggerUIRender(toneData, "Brand Tone Selection Grid");
-                      }
-                    }}
-                    className="px-6 py-3 bg-slate-100 text-slate-700 font-semibold rounded-xl hover:bg-slate-200 transition flex items-center gap-2"
-                  >
-                    <i className="fas fa-redo text-sm"></i>
-                    Retry Rendering
-                  </button>
-                  <button
-                    onClick={() => {
-                      const options = stateRef.current.brand_tone_options?.brand_tone_options || stateRef.current.brand_tone_options;
-                      const defaultTone = Array.isArray(options) && options.length > 0 ? options[0] : { tone_id: 'default', name: 'Professional' };
-                      selectToneAndGenerate(defaultTone);
-                    }}
-                    className="px-6 py-3 bg-indigo-600 text-white font-semibold rounded-xl hover:bg-indigo-700 transition flex items-center gap-2 shadow-lg"
-                  >
-                    Continue with Default Tone
-                    <i className="fas fa-arrow-right text-sm"></i>
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
+        {(view === 'tone_selection') && (() => {
+          const rawOptions = stateRef.current.brand_tone_options?.brand_tone_options || stateRef.current.brand_tone_options;
+          const toneArray = Array.isArray(rawOptions) ? rawOptions : [];
+          return (
+            <BrandToneSelector
+              toneOptions={toneArray}
+              brandName={selectedBrandName || sharedState.user_input?.brand_name}
+              onSelectTone={(tone) => {
+                console.log('Selected tone:', tone.name);
+                selectToneAndGenerate(tone);
+              }}
+              onBack={() => {
+                console.log('Back to checkpoint from tone selection');
+                setCurrentPhase('phase3');
+                navigateToView('checkpoint');
+              }}
+              onSkip={() => {
+                console.log('Skip tone selection - using default');
+                const defaultTone = toneArray.length > 0 ? toneArray[0] : { tone_id: 'default', name: 'Professional' };
+                selectToneAndGenerate(defaultTone);
+              }}
+            />
+          );
+        })()}
 
         {view === 'content_preview' && (
           <div style={{ maxWidth: '900px', margin: '0 auto', padding: '40px 20px' }}>
@@ -2154,6 +2262,7 @@ Full content is now available in the dashboard.`);
             </div>
           </div>
         )}
+        </div>{/* End Main Content Area */}
       </main>
 
       <footer className="text-center text-slate-400 text-sm py-8 border-t border-slate-200">
