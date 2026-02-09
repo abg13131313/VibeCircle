@@ -158,43 +158,102 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
     });
   };
 
-  // Generate Instagram image with Gemini Imagen API
+  // Overlay brand logo on image using canvas
+  const overlayBrandLogo = (imageUrl: string, logoUrl: string): Promise<string> => {
+    return new Promise((resolve, reject) => {
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d');
+      if (!ctx) { resolve(imageUrl); return; }
+
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        canvas.width = img.width;
+        canvas.height = img.height;
+        ctx.drawImage(img, 0, 0);
+
+        const logo = new Image();
+        logo.crossOrigin = 'anonymous';
+        logo.onload = () => {
+          // Place logo in bottom-right corner with padding
+          const maxLogoSize = Math.min(img.width, img.height) * 0.12;
+          const aspectRatio = logo.width / logo.height;
+          let logoW = maxLogoSize;
+          let logoH = maxLogoSize / aspectRatio;
+          if (logoH > maxLogoSize) { logoH = maxLogoSize; logoW = maxLogoSize * aspectRatio; }
+          const padding = img.width * 0.03;
+          const x = img.width - logoW - padding;
+          const y = img.height - logoH - padding;
+
+          // Draw semi-transparent white background behind logo
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
+          const bgPad = 6;
+          ctx.beginPath();
+          ctx.roundRect(x - bgPad, y - bgPad, logoW + bgPad * 2, logoH + bgPad * 2, 8);
+          ctx.fill();
+
+          ctx.drawImage(logo, x, y, logoW, logoH);
+          resolve(canvas.toDataURL('image/png'));
+        };
+        logo.onerror = () => {
+          console.warn('Could not load brand logo, returning image without logo');
+          resolve(imageUrl);
+        };
+        logo.src = logoUrl;
+      };
+      img.onerror = () => reject(new Error('Failed to load generated image'));
+
+      // Handle both data URLs and regular URLs
+      if (imageUrl.startsWith('data:')) {
+        img.src = imageUrl;
+      } else {
+        img.src = imageUrl;
+      }
+    });
+  };
+
+  // Generate Instagram image with Gemini Image Generation API
   const generateInstagramImageWithAI = async (caption: string, hook?: string, visualConcept?: any, autoMode: boolean = false) => {
     try {
       setIsGeneratingImage(true);
-      console.log('🎨 Starting image generation...');
-      
+      console.log('Starting image generation...');
+
       const result = await generateInstagramImageWithNanoBanana(
         visualConcept,
         caption,
         brandName
       );
-      
-      console.log('✅ Image generated successfully:', result.requestId);
-      
-      // Store the generated image in state
-      setGeneratedImage(result.imageUrl);
-      
-      // Download the generated image only if not auto mode
-      if (!autoMode) {
-        downloadImageFromUrl(result.imageUrl, `instagram-${brandName || 'post'}-${Date.now()}.png`);
-      }
-      
-      // Check if it's a real API call or mock
-      const isMock = result.requestId.startsWith('mock_');
-      
-      if (!autoMode) {
-        if (isMock) {
-          alert('✅ Instagram visual generated and downloaded!\n\nUsing visual concept-based generator.\nThe image shows your caption with the brand colors and style from your visual concept.\n\nCheck your downloads folder.');
-        } else {
-          alert('✅ Instagram image generated with AI!\n\nProfessional AI-generated image downloaded successfully.\n\nCheck your downloads folder.');
+
+      console.log('Image generated successfully:', result.requestId);
+
+      // Overlay brand logo if available
+      let finalImageUrl = result.imageUrl;
+      if (brandLogo) {
+        try {
+          console.log('Overlaying brand logo on image...');
+          finalImageUrl = await overlayBrandLogo(result.imageUrl, brandLogo);
+          console.log('Brand logo overlaid successfully');
+        } catch (logoError) {
+          console.warn('Logo overlay failed, using image without logo:', logoError);
         }
       }
-      
-    } catch (error) {
-      console.error('❌ Image generation failed:', error);
+
+      // Store the generated image in state
+      setGeneratedImage(finalImageUrl);
+
+      // Download the generated image only if not auto mode
       if (!autoMode) {
-        alert('❌ Failed to generate image.\n\nError: ' + (error instanceof Error ? error.message : 'Unknown error') + '\n\nPlease try again.');
+        downloadImageFromUrl(finalImageUrl, `instagram-${brandName || 'post'}-${Date.now()}.png`);
+      }
+
+      if (!autoMode) {
+        alert('Instagram image generated with AI!\n\nProfessional AI-generated image downloaded successfully.\n\nCheck your downloads folder.');
+      }
+
+    } catch (error) {
+      console.error('Image generation failed:', error);
+      if (!autoMode) {
+        alert('Failed to generate image.\n\nError: ' + (error instanceof Error ? error.message : 'Unknown error') + '\n\nPlease try again.');
       }
     } finally {
       setIsGeneratingImage(false);

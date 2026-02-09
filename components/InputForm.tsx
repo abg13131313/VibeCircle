@@ -264,9 +264,51 @@ const InputForm: React.FC<Props> = ({ onSubmit, isLoading }) => {
                 {fieldError('product_name')}
               </div>
               <div>
-                <label className="block text-sm font-bold text-slate-700 mb-1">Brand Logo URL</label>
-                <input type="url" name="brand_logo" value={formData.brand_logo} onChange={handleChange} className={inputClass('brand_logo')} placeholder="https://yourwebsite.com/logo.png" />
-                <p className="text-xs text-slate-500 mt-1">Used for visual content generation (optional)</p>
+                <label className="block text-sm font-bold text-slate-700 mb-1">Brand Logo</label>
+                <div style={{ display: 'flex', gap: '8px', alignItems: 'stretch' }}>
+                  <input type="url" name="brand_logo" value={formData.brand_logo} onChange={handleChange} className={inputClass('brand_logo')} placeholder="https://yourwebsite.com/logo.png" style={{ flex: 1 }} />
+                  <label style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    padding: '0 16px',
+                    background: '#F1F5F9',
+                    border: '2px solid #E2E8F0',
+                    borderRadius: '12px',
+                    cursor: 'pointer',
+                    fontSize: '13px',
+                    fontWeight: '600',
+                    color: '#475569',
+                    whiteSpace: 'nowrap',
+                    transition: 'all 0.2s',
+                  }}>
+                    <i className="fas fa-upload" style={{ fontSize: '12px' }} />
+                    Upload
+                    <input
+                      type="file"
+                      accept="image/*"
+                      style={{ display: 'none' }}
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) {
+                          const reader = new FileReader();
+                          reader.onload = (ev) => {
+                            const dataUrl = ev.target?.result as string;
+                            setFormData(prev => ({ ...prev, brand_logo: dataUrl }));
+                          };
+                          reader.readAsDataURL(file);
+                        }
+                      }}
+                    />
+                  </label>
+                </div>
+                {formData.brand_logo && formData.brand_logo.startsWith('data:') && (
+                  <div style={{ marginTop: '8px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <img src={formData.brand_logo} alt="Logo preview" style={{ height: '32px', width: 'auto', borderRadius: '6px', border: '1px solid #E2E8F0' }} />
+                    <span style={{ fontSize: '12px', color: '#10B981', fontWeight: '600' }}>Logo uploaded</span>
+                  </div>
+                )}
+                <p className="text-xs text-slate-500 mt-1">Paste a URL or upload a logo file. Will be placed on generated images (optional)</p>
               </div>
               <div>
                 <label className="block text-sm font-bold text-slate-700 mb-1">Website URL</label>
