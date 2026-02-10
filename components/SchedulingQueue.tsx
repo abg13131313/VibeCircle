@@ -34,7 +34,8 @@ const SchedulingQueue: React.FC<SchedulingQueueProps> = ({ strategyId, brandName
     if (saved) {
       setPosts(JSON.parse(saved));
     } else {
-      setPosts(generateSampleSchedule());
+      // No demo data - start with empty queue
+      setPosts([]);
     }
   }, [strategyId]);
 
@@ -44,36 +45,6 @@ const SchedulingQueue: React.FC<SchedulingQueueProps> = ({ strategyId, brandName
     }
   }, [posts, strategyId]);
 
-  const generateSampleSchedule = (): ScheduledPost[] => {
-    const schedule: ScheduledPost[] = [];
-    const baseDate = new Date();
-    for (let day = 0; day < 28; day++) {
-      const date = new Date(baseDate);
-      date.setDate(date.getDate() + day);
-      const postsPerDay = Math.floor(Math.random() * 3) + 1;
-      for (let p = 0; p < postsPerDay; p++) {
-        const channel = CHANNELS[Math.floor(Math.random() * 4)]; // Focus on first 4
-        const times = OPTIMAL_TIMES[channel] || ['10:00 AM'];
-        const time = times[Math.floor(Math.random() * times.length)];
-        const hour = parseInt(time) + (time.includes('PM') && !time.includes('12') ? 12 : 0);
-        date.setHours(hour, 0, 0, 0);
-
-        schedule.push({
-          id: generateId(), content_id: generateId(), channel,
-          scheduled_time: date.toISOString(), timezone: 'America/New_York',
-          status: day < 0 ? 'published' : day < 2 ? 'scheduled' : 'queued',
-          content_preview: getContentPreview(channel, day),
-          auto_publish: false,
-          engagement_prediction: {
-            estimated_reach: Math.floor(Math.random() * 5000) + 500,
-            best_time_score: Math.floor(Math.random() * 30) + 70,
-            audience_overlap: Math.floor(Math.random() * 20) + 10
-          }
-        });
-      }
-    }
-    return schedule.sort((a, b) => new Date(a.scheduled_time).getTime() - new Date(b.scheduled_time).getTime());
-  };
 
   const addScheduledPost = () => {
     if (!newPost.content_preview || !newPost.scheduled_time) return;
@@ -281,15 +252,5 @@ const SchedulingQueue: React.FC<SchedulingQueueProps> = ({ strategyId, brandName
   );
 };
 
-function getContentPreview(channel: string, dayIndex: number): string {
-  const previews: Record<string, string[]> = {
-    Instagram: ['Behind the scenes of our product development journey', 'Customer success story spotlight', '5 tips to boost your productivity', 'New feature announcement with demo', 'Team culture highlight reel'],
-    LinkedIn: ['Thought leadership: The future of our industry', 'Case study: How we helped a client achieve 3x growth', 'Lessons learned from scaling a startup', 'Industry trends analysis for 2026'],
-    Twitter: ['Quick tip: Here\'s how to get more from your workflow', 'Thread: 7 mistakes most startups make', 'Our take on the latest industry news', 'Poll: What\'s your biggest challenge right now?'],
-    YouTube: ['Full product walkthrough tutorial', 'Interview with industry expert', 'Weekly tips and tricks compilation', 'Customer testimonial video'],
-  };
-  const channelPreviews = previews[channel] || ['Content post'];
-  return channelPreviews[dayIndex % channelPreviews.length];
-}
 
 export default SchedulingQueue;
