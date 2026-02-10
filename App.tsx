@@ -23,6 +23,7 @@ import PhaseCheckpoint from './components/PhaseCheckpoint';
 import CreateBrandModal from './components/CreateBrandModal';
 import PhaseNavigator from './components/PhaseNavigator';
 import BrandToneSelector from './components/BrandToneSelector';
+import { WebsiteScrapingResults } from './components/WebsiteScrapingResults';
 
 // New Marketing Command Center Components
 import ContentEditor from './components/ContentEditor';
@@ -130,6 +131,9 @@ function AppContent({ initialView }: AppContentProps) {
   // Brand creation modal state
   const [showBrandModal, setShowBrandModal] = useState(false);
   const [isBrandCreating, setIsBrandCreating] = useState(false);
+
+  // Website scraping modal state
+  const [showScrapingModal, setShowScrapingModal] = useState(false);
 
   // Phase navigation & versioning state
   const [phaseVersions, setPhaseVersions] = useState<Record<string, number>>({});
@@ -590,54 +594,35 @@ function AppContent({ initialView }: AppContentProps) {
         [AgentID.CAMPAIGN]: 'campaign',
       };
 
-      // Batch 1: Positioning + Messaging run in parallel (both only need Phase 1 data)
-      const batch1Ids = [AgentID.POSITIONING, AgentID.MESSAGING];
-      batch1Ids.forEach(id => updateAgent(id, { status: 'running' }));
-      const batch1Results = await Promise.all(
-        batch1Ids.map(async (id, i) => {
-          await sleep(i * 1500); // small stagger for rate limits
-          try {
-            const res = await runAgent(id, state);
-            state.phase_2_outputs[phase2KeyMap[id]] = res;
-            setSharedState({ ...state });
-            updateAgent(id, { status: 'completed', output: res });
-            // Save partial results to DB
-            if (currentStrategyId) {
-              await db.strategies.update(currentStrategyId, { phase_2_outputs: { ...state.phase_2_outputs } });
-            }
-            return { id, res };
-          } catch (e: any) {
-            console.error(`❌ ${id} failed:`, e);
-            updateAgent(id, { status: 'error', error: e.message });
-            return { id, res: null };
-          }
-        })
-      );
-      console.log('✅ Phase 2 Batch 1 (Positioning + Messaging) complete');
+      // Run agents SEQUENTIALLY to avoid rate limiting (429 errors)
+      // Phase 2 agents: Positioning → Messaging → Narrative → Campaign
+      const phase2Ids = [AgentID.POSITIONING, AgentID.MESSAGING, AgentID.NARRATIVE, AgentID.CAMPAIGN];
 
-      // Batch 2: Narrative + Campaign run in parallel (can use Positioning/Messaging context)
-      const batch2Ids = [AgentID.NARRATIVE, AgentID.CAMPAIGN];
-      batch2Ids.forEach(id => updateAgent(id, { status: 'running' }));
-      const batch2Results = await Promise.all(
-        batch2Ids.map(async (id, i) => {
-          await sleep(i * 1500);
-          try {
-            const res = await runAgent(id, state);
-            state.phase_2_outputs[phase2KeyMap[id]] = res;
-            setSharedState({ ...state });
-            updateAgent(id, { status: 'completed', output: res });
-            if (currentStrategyId) {
-              await db.strategies.update(currentStrategyId, { phase_2_outputs: { ...state.phase_2_outputs } });
-            }
-            return { id, res };
-          } catch (e: any) {
-            console.error(`❌ ${id} failed:`, e);
-            updateAgent(id, { status: 'error', error: e.message });
-            return { id, res: null };
+      for (const id of phase2Ids) {
+        updateAgent(id, { status: 'running' });
+        try {
+          console.log(`🏃 Running ${id}...`);
+          const res = await runAgent(id, state);
+          state.phase_2_outputs[phase2KeyMap[id]] = res;
+          setSharedState({ ...state });
+          updateAgent(id, { status: 'completed', output: res });
+
+          // Save partial results to DB
+          if (currentStrategyId) {
+            await db.strategies.update(currentStrategyId, { phase_2_outputs: { ...state.phase_2_outputs } });
           }
-        })
-      );
-      console.log('✅ Phase 2 Batch 2 (Narrative + Campaign) complete');
+
+          console.log(`✅ ${id} completed successfully`);
+
+          // Wait 2 seconds before next agent to avoid rate limits
+          await sleep(2000);
+        } catch (e: any) {
+          console.error(`❌ ${id} failed:`, e);
+          updateAgent(id, { status: 'error', error: e.message });
+          state.phase_2_outputs[phase2KeyMap[id]] = null;
+        }
+      }
+      console.log('✅ Phase 2 (All 4 agents) complete');
 
       setCurrentPhase('phase2');
 
@@ -664,27 +649,32 @@ function AppContent({ initialView }: AppContentProps) {
         [AgentID.PERFORMANCE]: 'performance',
       };
 
-      // All 3 agents run in parallel (they all read Phase 1+2 outputs)
-      phase3Ids.forEach(id => updateAgent(id, { status: 'running' }));
-      await Promise.all(
-        phase3Ids.map(async (id, i) => {
-          await sleep(i * 2000); // stagger for rate limits
-          try {
-            const res = await runAgent(id, state);
-            state.phase_3_outputs[phase3KeyMap[id]] = res;
-            setSharedState({ ...state });
-            updateAgent(id, { status: 'completed', output: res });
-            // Save partial results to DB
-            if (currentStrategyId) {
-              await db.strategies.update(currentStrategyId, { phase_3_outputs: { ...state.phase_3_outputs } });
-            }
-          } catch (e: any) {
-            console.error(`❌ ${id} failed:`, e);
-            updateAgent(id, { status: 'error', error: e.message });
-            state.phase_3_outputs[phase3KeyMap[id]] = null;
+      // Run agents SEQUENTIALLY to avoid rate limiting (429 errors)
+      // Phase 3 agents: Content → Community → Performance
+      for (const id of phase3Ids) {
+        updateAgent(id, { status: 'running' });
+        try {
+          console.log(`🏃 Running ${id}...`);
+          const res = await runAgent(id, state);
+          state.phase_3_outputs[phase3KeyMap[id]] = res;
+          setSharedState({ ...state });
+          updateAgent(id, { status: 'completed', output: res });
+
+          // Save partial results to DB
+          if (currentStrategyId) {
+            await db.strategies.update(currentStrategyId, { phase_3_outputs: { ...state.phase_3_outputs } });
           }
-        })
-      );
+
+          console.log(`✅ ${id} completed successfully`);
+
+          // Wait 2 seconds before next agent to avoid rate limits
+          await sleep(2000);
+        } catch (e: any) {
+          console.error(`❌ ${id} failed:`, e);
+          updateAgent(id, { status: 'error', error: e.message });
+          state.phase_3_outputs[phase3KeyMap[id]] = null;
+        }
+      }
 
       setCurrentPhase('phase3');
       console.log('✅ Phase 3 complete');
@@ -1056,7 +1046,16 @@ Full content is now available in the dashboard.`);
           day_number: day,
           previous_days: completedDays,
           selected_tone: stateRef.current.selected_tone,
-          final_plan: stateRef.current.final_plan
+          final_plan: {
+            // Include consolidated plan
+            ...stateRef.current.final_plan,
+            // Also include individual phase outputs for comprehensive access
+            phase_1_outputs: stateRef.current.phase_1_outputs,
+            phase_2_outputs: stateRef.current.phase_2_outputs,
+            phase_3_outputs: stateRef.current.phase_3_outputs,
+            // Include product snapshot for website scraping data
+            product_snapshot: stateRef.current.product_snapshot
+          }
         });
         
         completedDays.push(dayContent);
@@ -1355,6 +1354,46 @@ Full content is now available in the dashboard.`);
             console.log('  - USPs:', scrapedData.extracted_info.unique_selling_points.length);
             console.log('  - Target audience hints:', scrapedData.extracted_info.target_audience_hints.length);
 
+            // Save scraped data to database
+            if (currentStrategyId) {
+              try {
+                await db.websiteScraping.create({
+                  strategy_id: currentStrategyId,
+                  brand_id: selectedBrand?.id || '',
+                  url: scrapedData.url,
+                  success: scrapedData.success,
+                  page_title: scrapedData.metadata.title,
+                  meta_description: scrapedData.metadata.description,
+                  meta_keywords: scrapedData.metadata.keywords,
+                  og_title: scrapedData.metadata.og_title,
+                  og_description: scrapedData.metadata.og_description,
+                  og_image: scrapedData.metadata.og_image,
+                  h1_headings: scrapedData.content.headings.h1,
+                  h2_headings: scrapedData.content.headings.h2,
+                  h3_headings: scrapedData.content.headings.h3,
+                  paragraphs: scrapedData.content.paragraphs,
+                  internal_links: scrapedData.content.links.internal,
+                  external_links: scrapedData.content.links.external,
+                  images: scrapedData.content.images,
+                  has_nav: scrapedData.structure.hasNav,
+                  has_footer: scrapedData.structure.hasFooter,
+                  has_blog: scrapedData.structure.hasBlog,
+                  has_products: scrapedData.structure.hasProducts,
+                  has_pricing: scrapedData.structure.hasPricing,
+                  has_about: scrapedData.structure.hasAbout,
+                  has_contact: scrapedData.structure.hasContact,
+                  product_features: scrapedData.extracted_info.product_features,
+                  value_propositions: scrapedData.extracted_info.value_propositions,
+                  target_audience_hints: scrapedData.extracted_info.target_audience_hints,
+                  company_mission: scrapedData.extracted_info.company_mission,
+                  unique_selling_points: scrapedData.extracted_info.unique_selling_points
+                });
+                console.log('💾 Website scraping data saved to database');
+              } catch (dbError) {
+                console.error('❌ Failed to save website scraping data:', dbError);
+              }
+            }
+
             // Show success message in UI
             updateAgent(AgentID.ORCHESTRATOR, {
               status: 'running',
@@ -1363,6 +1402,23 @@ Full content is now available in the dashboard.`);
           } else {
             console.warn('⚠️ Website scraping failed:', scrapedData.error);
             websiteWarning = scrapedData.warning || 'Website could not be scraped';
+
+            // Save failed scraping attempt to database
+            if (currentStrategyId) {
+              try {
+                await db.websiteScraping.create({
+                  strategy_id: currentStrategyId,
+                  brand_id: selectedBrand?.id || '',
+                  url: input.product.url,
+                  success: false,
+                  error: scrapedData.error,
+                  warning: scrapedData.warning
+                });
+                console.log('💾 Failed scraping attempt logged to database');
+              } catch (dbError) {
+                console.error('❌ Failed to save scraping error:', dbError);
+              }
+            }
 
             // Show warning in UI
             updateAgent(AgentID.ORCHESTRATOR, {
@@ -1490,14 +1546,24 @@ Full content is now available in the dashboard.`);
             </button>
           )}
           {(view === 'input' || view === 'processing' || view === 'checkpoint' || view === 'tone_selection') && selectedBrandName && (
-            <button 
-              onClick={() => {
-                setView('brand_dashboard');
-              }} 
-              className="text-indigo-600 font-bold text-sm bg-indigo-50 px-4 py-2 rounded-lg hover:bg-indigo-100 transition"
-            >
-              ← Back to {selectedBrandName}
-            </button>
+            <div style={{ display: 'flex', gap: '10px' }}>
+              <button
+                onClick={() => {
+                  setView('brand_dashboard');
+                }}
+                className="text-indigo-600 font-bold text-sm bg-indigo-50 px-4 py-2 rounded-lg hover:bg-indigo-100 transition"
+              >
+                ← Back to {selectedBrandName}
+              </button>
+              {sharedState.product_snapshot?.website_scraped_data && (
+                <button
+                  onClick={() => setShowScrapingModal(true)}
+                  className="text-emerald-600 font-bold text-sm bg-emerald-50 px-4 py-2 rounded-lg hover:bg-emerald-100 transition"
+                >
+                  🌐 View Website Data
+                </button>
+              )}
+            </div>
           )}
         </div>
       </nav>
@@ -2265,6 +2331,80 @@ Full content is now available in the dashboard.`);
         )}
         </div>{/* End Main Content Area */}
       </main>
+
+      {/* Website Scraping Results Modal */}
+      {showScrapingModal && (
+        <div
+          style={{
+            position: 'fixed',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            backgroundColor: 'rgba(0, 0, 0, 0.5)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 1000,
+            padding: '20px'
+          }}
+          onClick={() => setShowScrapingModal(false)}
+        >
+          <div
+            style={{
+              backgroundColor: 'white',
+              borderRadius: '16px',
+              maxWidth: '1200px',
+              width: '100%',
+              maxHeight: '90vh',
+              overflowY: 'auto',
+              position: 'relative',
+              boxShadow: '0 20px 60px rgba(0, 0, 0, 0.3)'
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div
+              style={{
+                position: 'sticky',
+                top: 0,
+                backgroundColor: 'white',
+                borderBottom: '1px solid #E5E7EB',
+                padding: '20px 30px',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                borderRadius: '16px 16px 0 0',
+                zIndex: 10
+              }}
+            >
+              <h2 style={{ fontSize: '24px', fontWeight: '700', color: '#1F2937', margin: 0 }}>
+                🌐 Website Scraping Results
+              </h2>
+              <button
+                onClick={() => setShowScrapingModal(false)}
+                style={{
+                  backgroundColor: '#F3F4F6',
+                  border: 'none',
+                  borderRadius: '8px',
+                  padding: '8px 16px',
+                  fontSize: '16px',
+                  fontWeight: '600',
+                  color: '#6B7280',
+                  cursor: 'pointer',
+                  transition: 'background-color 0.2s'
+                }}
+                onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#E5E7EB')}
+                onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#F3F4F6')}
+              >
+                Close
+              </button>
+            </div>
+            <div style={{ padding: '0' }}>
+              <WebsiteScrapingResults scrapedData={sharedState.product_snapshot?.website_scraped_data || null} />
+            </div>
+          </div>
+        </div>
+      )}
 
       <footer className="text-center text-slate-400 text-sm py-8 border-t border-slate-200">
         <p>© 2026 MarketMind AI Multi-Agent Intelligence System. All data proprietary.</p>
