@@ -1434,9 +1434,11 @@ Full content is now available in the dashboard.`);
         [AgentID.TREND_DETECTION]: 'trend',
       };
 
-      // Start them with a 4-second stagger to avoid RPM limits on free-tier Gemini
-      const p1Promises = phase1Ids.map(async (id, index) => {
-        await sleep(index * 4000); // 0s, 4s, 8s, 12s, 16s stagger
+      // Run agents SEQUENTIALLY to avoid rate limiting (429 errors)
+      // This ensures we never hit Gemini's rate limits by processing one agent at a time
+      console.log('🔄 Running Phase 1 agents sequentially to prevent rate limiting...');
+
+      for (const id of phase1Ids) {
         console.log(`🚀 Starting Phase 1 agent: ${id}`);
         updateAgent(id, { status: 'running' });
         try {
@@ -1453,16 +1455,15 @@ Full content is now available in the dashboard.`);
             });
             console.log(`💾 Partial Phase 1 save after ${id}`);
           }
-          return { id, res };
         } catch (e: any) {
           console.error(`❌ ${id} failed:`, e);
           updateAgent(id, { status: 'error', error: e.message });
           state.phase_1_outputs[agentKeyMap[id] || id] = null;
-          return { id, res: null };
         }
-      });
 
-      await Promise.all(p1Promises);
+        // Small delay between agents to be extra safe (2 seconds)
+        await sleep(2000);
+      }
       setSharedState({ ...state });
       setCurrentPhase('phase1');
 

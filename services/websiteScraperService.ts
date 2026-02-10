@@ -77,29 +77,71 @@ export async function scrapeWebsite(url: string): Promise<ScrapedWebsiteData> {
   }
   
   try {
-    // Use CORS proxy to fetch the website
-    // Option 1: AllOrigins (free CORS proxy)
-    const proxyUrl = `https://api.allorigins.win/get?url=${encodeURIComponent(normalizedUrl)}`;
-    
-    console.log('📡 Fetching website through proxy...');
-    const response = await fetch(proxyUrl, {
-      method: 'GET',
-      headers: {
-        'Accept': 'application/json'
+    // Try multiple CORS proxies with fallback
+    const proxies = [
+      {
+        name: 'CORS Anywhere (Heroku)',
+        url: `https://cors-anywhere.herokuapp.com/${normalizedUrl}`,
+        extractHtml: (data: any) => typeof data === 'string' ? data : data.contents
+      },
+      {
+        name: 'AllOrigins',
+        url: `https://api.allorigins.win/raw?url=${encodeURIComponent(normalizedUrl)}`,
+        extractHtml: (data: any) => typeof data === 'string' ? data : data.contents
+      },
+      {
+        name: 'ThingProxy',
+        url: `https://thingproxy.freeboard.io/fetch/${normalizedUrl}`,
+        extractHtml: (data: any) => typeof data === 'string' ? data : data
       }
-    });
-    
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+    ];
+
+    let html: string | null = null;
+    let lastError: Error | null = null;
+
+    for (const proxy of proxies) {
+      try {
+        console.log(`📡 Trying ${proxy.name}...`);
+        const response = await fetch(proxy.url, {
+          method: 'GET',
+          headers: {
+            'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
+          },
+          signal: AbortSignal.timeout(10000) // 10 second timeout
+        });
+
+        if (!response.ok) {
+          throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+        }
+
+        const contentType = response.headers.get('content-type') || '';
+        let data: any;
+
+        if (contentType.includes('application/json')) {
+          data = await response.json();
+        } else {
+          data = await response.text();
+        }
+
+        html = proxy.extractHtml(data);
+
+        if (html && html.trim().length > 0) {
+          console.log(`✅ Successfully fetched HTML via ${proxy.name}`);
+          break;
+        } else {
+          throw new Error('Empty HTML content received');
+        }
+      } catch (error) {
+        console.warn(`⚠️ ${proxy.name} failed:`, error);
+        lastError = error instanceof Error ? error : new Error(String(error));
+        continue;
+      }
     }
-    
-    const data = await response.json();
-    const html = data.contents;
-    
+
     if (!html) {
-      throw new Error('No HTML content received');
+      throw lastError || new Error('All CORS proxies failed');
     }
-    
+
     console.log('✅ Website HTML fetched successfully');
     
     // Parse HTML
