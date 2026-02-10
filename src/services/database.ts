@@ -357,6 +357,96 @@ export const adjustmentService = {
   }
 };
 
+// Website Scraping Data operations
+export interface WebsiteScrapingData {
+  id?: string;
+  strategy_id: string;
+  brand_id: string;
+  url: string;
+  scraped_at?: string;
+  success: boolean;
+  error?: string;
+  warning?: string;
+  page_title?: string;
+  meta_description?: string;
+  meta_keywords?: string;
+  og_title?: string;
+  og_description?: string;
+  og_image?: string;
+  h1_headings?: string[];
+  h2_headings?: string[];
+  h3_headings?: string[];
+  paragraphs?: string[];
+  internal_links?: string[];
+  external_links?: string[];
+  images?: any[];
+  has_nav?: boolean;
+  has_footer?: boolean;
+  has_blog?: boolean;
+  has_products?: boolean;
+  has_pricing?: boolean;
+  has_about?: boolean;
+  has_contact?: boolean;
+  product_features?: string[];
+  value_propositions?: string[];
+  target_audience_hints?: string[];
+  company_mission?: string;
+  unique_selling_points?: string[];
+  used_in_orchestrator?: boolean;
+  used_in_phase_1?: boolean;
+  used_in_phase_2?: boolean;
+  used_in_phase_3?: boolean;
+  used_in_content_generation?: boolean;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export const websiteScrapingService = {
+  async getByStrategy(strategyId: string): Promise<WebsiteScrapingData | null> {
+    const { data, error } = await supabase
+      .from('website_scraping_data')
+      .select('*')
+      .eq('strategy_id', strategyId)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .single();
+
+    if (error && error.code !== 'PGRST116') throw error; // PGRST116 = no rows
+    return data;
+  },
+
+  async create(scrapingData: Partial<WebsiteScrapingData>): Promise<WebsiteScrapingData> {
+    const { data, error } = await supabase
+      .from('website_scraping_data')
+      .insert(scrapingData)
+      .select()
+      .single();
+
+    if (error) throw error;
+    return data;
+  },
+
+  async update(id: string, updates: Partial<WebsiteScrapingData>): Promise<WebsiteScrapingData> {
+    const { data, error } = await supabase
+      .from('website_scraping_data')
+      .update(updates)
+      .eq('id', id)
+      .select()
+      .single();
+
+    if (error) throw error;
+    return data;
+  },
+
+  async markUsedInPhase(id: string, phase: 'orchestrator' | 'phase_1' | 'phase_2' | 'phase_3' | 'content_generation'): Promise<void> {
+    const updateField = `used_in_${phase}`;
+    await supabase
+      .from('website_scraping_data')
+      .update({ [updateField]: true })
+      .eq('id', id);
+  }
+};
+
 // Export all services
 export const db = {
   brands: brandService,
@@ -364,5 +454,6 @@ export const db = {
   content: contentService,
   phases: phaseService,
   feedback: feedbackService,
-  adjustments: adjustmentService
+  adjustments: adjustmentService,
+  websiteScraping: websiteScrapingService
 };

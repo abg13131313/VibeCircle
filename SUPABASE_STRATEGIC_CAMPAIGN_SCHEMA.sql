@@ -355,13 +355,119 @@ CREATE TRIGGER update_strategies_updated_at
   EXECUTE FUNCTION update_updated_at_column();
 
 -- ============================================
+-- 6. CREATE WEBSITE_SCRAPING_DATA TABLE
+-- ============================================
+-- Stores structured data from website scraping for audit and analysis
+
+DROP TABLE IF EXISTS public.website_scraping_data CASCADE;
+
+CREATE TABLE IF NOT EXISTS public.website_scraping_data (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  strategy_id UUID REFERENCES public.strategies(id) ON DELETE CASCADE NOT NULL,
+  brand_id UUID REFERENCES public.brands(id) ON DELETE CASCADE NOT NULL,
+
+  -- Scraping metadata
+  url TEXT NOT NULL,
+  scraped_at TIMESTAMPTZ DEFAULT NOW(),
+  success BOOLEAN NOT NULL DEFAULT false,
+  error TEXT,
+  warning TEXT,
+
+  -- Website metadata
+  page_title TEXT,
+  meta_description TEXT,
+  meta_keywords TEXT,
+  og_title TEXT,
+  og_description TEXT,
+  og_image TEXT,
+
+  -- Content structure
+  h1_headings TEXT[],
+  h2_headings TEXT[],
+  h3_headings TEXT[],
+  paragraphs TEXT[],
+  internal_links TEXT[],
+  external_links TEXT[],
+  images JSONB DEFAULT '[]'::jsonb, -- [{src, alt}]
+
+  -- Site structure flags
+  has_nav BOOLEAN DEFAULT false,
+  has_footer BOOLEAN DEFAULT false,
+  has_blog BOOLEAN DEFAULT false,
+  has_products BOOLEAN DEFAULT false,
+  has_pricing BOOLEAN DEFAULT false,
+  has_about BOOLEAN DEFAULT false,
+  has_contact BOOLEAN DEFAULT false,
+
+  -- Extracted intelligence
+  product_features TEXT[],
+  value_propositions TEXT[],
+  target_audience_hints TEXT[],
+  company_mission TEXT,
+  unique_selling_points TEXT[],
+
+  -- Analysis flags
+  used_in_orchestrator BOOLEAN DEFAULT false,
+  used_in_phase_1 BOOLEAN DEFAULT false,
+  used_in_phase_2 BOOLEAN DEFAULT false,
+  used_in_phase_3 BOOLEAN DEFAULT false,
+  used_in_content_generation BOOLEAN DEFAULT false,
+
+  -- Timestamps
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX idx_website_scraping_strategy ON public.website_scraping_data(strategy_id);
+CREATE INDEX idx_website_scraping_brand ON public.website_scraping_data(brand_id);
+CREATE INDEX idx_website_scraping_url ON public.website_scraping_data(url);
+CREATE INDEX idx_website_scraping_success ON public.website_scraping_data(success);
+
+COMMENT ON TABLE public.website_scraping_data IS 'Stores structured website scraping data for audit and analysis tracking';
+COMMENT ON COLUMN public.website_scraping_data.used_in_orchestrator IS 'Tracks if data was used in orchestrator agent';
+COMMENT ON COLUMN public.website_scraping_data.used_in_phase_1 IS 'Tracks if data was used in Phase 1 research agents';
+COMMENT ON COLUMN public.website_scraping_data.used_in_phase_2 IS 'Tracks if data was used in Phase 2 strategy agents';
+COMMENT ON COLUMN public.website_scraping_data.used_in_phase_3 IS 'Tracks if data was used in Phase 3 tactical agents';
+
+-- Enable RLS
+ALTER TABLE public.website_scraping_data ENABLE ROW LEVEL SECURITY;
+
+-- Drop existing policies if re-running migration
+DROP POLICY IF EXISTS "Users can view brand website scraping data" ON public.website_scraping_data;
+DROP POLICY IF EXISTS "Allow anon scraping read" ON public.website_scraping_data;
+DROP POLICY IF EXISTS "Allow anon scraping write" ON public.website_scraping_data;
+
+-- RLS Policies
+CREATE POLICY "Users can view brand website scraping data" ON public.website_scraping_data
+  FOR SELECT USING (
+    EXISTS (
+      SELECT 1 FROM public.brands b
+      WHERE b.id = website_scraping_data.brand_id
+    )
+  );
+
+CREATE POLICY "Allow anon scraping read" ON public.website_scraping_data
+  FOR SELECT USING (true);
+
+CREATE POLICY "Allow anon scraping write" ON public.website_scraping_data
+  FOR ALL USING (true) WITH CHECK (true);
+
+-- Add trigger for updated_at
+DROP TRIGGER IF EXISTS update_website_scraping_updated_at ON public.website_scraping_data;
+
+CREATE TRIGGER update_website_scraping_updated_at
+  BEFORE UPDATE ON public.website_scraping_data
+  FOR EACH ROW
+  EXECUTE FUNCTION update_updated_at_column();
+
+-- ============================================
 -- VERIFICATION QUERIES
 -- ============================================
 
 -- View all campaigns with their current phase
 COMMENT ON TABLE public.strategies IS '
 Query Example:
-SELECT 
+SELECT
   s.id,
   s.strategy_name,
   s.current_phase,

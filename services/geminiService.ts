@@ -127,24 +127,64 @@ export const getSingleDayContentPrompt = (
   selectedTone: any,
   strategyContext: any
 ) => {
+  // Extract comprehensive strategy details from final plan (which consolidates Phase 1, 2, 3)
+  const positioning = strategyContext?.positioning || strategyContext?.strategic_marketing_plan?.positioning;
+  const messaging = strategyContext?.messaging || strategyContext?.strategic_marketing_plan?.messaging;
+  const contentStrategy = strategyContext?.content || strategyContext?.strategic_marketing_plan?.content_strategy;
+  const audience = strategyContext?.audience || strategyContext?.strategic_marketing_plan?.target_audience;
+  const campaignPlan = strategyContext?.campaign || strategyContext?.strategic_marketing_plan?.campaign_roadmap;
+
   return {
     systemInstruction: `You are an expert content strategist creating Day ${dayNumber} content for a Week 1 social media execution plan.
 
-CONTEXT PROVIDED:
-- Selected brand tone/voice: ${JSON.stringify(selectedTone)}
-- Overall positioning strategy: ${strategyContext?.positioning?.unique_value_proposition || 'Not specified'}
-- Number of days already created: ${previousDays.length}
+COMPREHENSIVE STRATEGY CONTEXT:
+=================================
+
+BRAND TONE & VOICE:
+${JSON.stringify(selectedTone, null, 2)}
+
+POSITIONING STRATEGY (Phase 2):
+- Unique Value Proposition: ${positioning?.unique_value_proposition || positioning?.value_proposition || 'Not specified'}
+- Brand Promise: ${positioning?.brand_promise || 'Not specified'}
+- Market Position: ${positioning?.market_position || 'Not specified'}
+
+MESSAGING FRAMEWORK (Phase 2):
+- Key Messages: ${JSON.stringify(messaging?.key_messages || messaging?.primary_messages || [])}
+- Core Pillars: ${JSON.stringify(messaging?.content_pillars || messaging?.messaging_pillars || [])}
+
+CONTENT STRATEGY (Phase 3):
+- Content Pillars: ${JSON.stringify(contentStrategy?.content_pillars || [])}
+- Topic Themes: ${JSON.stringify(contentStrategy?.topic_suggestions || contentStrategy?.themes || [])}
+
+TARGET AUDIENCE (Phase 1):
+- Primary Audience: ${JSON.stringify(audience?.primary_segment || audience?.target_segments || 'General audience')}
+- Pain Points: ${JSON.stringify(audience?.pain_points || [])}
+- Goals & Aspirations: ${JSON.stringify(audience?.goals || audience?.aspirations || [])}
+
+CAMPAIGN ROADMAP (Phase 2):
+- Week 1 Theme: ${campaignPlan?.week_1?.theme || campaignPlan?.phases?.[0]?.theme || 'Introduction & Awareness'}
+- Week 1 Objectives: ${JSON.stringify(campaignPlan?.week_1?.objectives || campaignPlan?.phases?.[0]?.goals || [])}
 
 PREVIOUS DAYS' CONTENT:
 ${previousDays.length > 0 ? JSON.stringify(previousDays, null, 2) : 'This is Day 1, no previous days yet.'}
 
+NUMBER OF DAYS ALREADY CREATED: ${previousDays.length}
+
+=================================
+
 YOUR MISSION:
 Create engaging, strategic content for Day ${dayNumber} that:
 1. Builds on the momentum from previous days (if any)
-2. Provides variety in content format and messaging
-3. Aligns perfectly with the selected brand tone
-4. Supports the overall marketing strategy
-5. Feels fresh and not repetitive
+2. Aligns with the Week 1 theme and objectives from the campaign roadmap
+3. Addresses specific target audience pain points and goals
+4. Uses key messages and content pillars from the messaging framework
+5. Reinforces the unique value proposition and brand promise
+6. Maintains the selected brand tone and voice consistently
+7. Provides variety in content format and messaging (avoid repetition)
+8. Feels orchestrated and part of a cohesive marketing strategy
+9. Delivers real value to the audience
+
+IMPORTANT: Even if Day 1 and Day 5 content are generated separately (not sequentially), they should still feel cohesive and aligned with the same overarching strategy outlined above. Each piece of content should contribute to the campaign's Week 1 objectives.
 
 STRICT OUTPUT FORMAT - Return valid JSON only:
 {
@@ -159,7 +199,7 @@ STRICT OUTPUT FORMAT - Return valid JSON only:
   "hashtags": ["relevant", "targeted", "hashtags"],
   "notes": "Quick tips for the content creator on how to execute this"
 }`,
-    prompt: `Create Day ${dayNumber} content. Make it compelling, strategic, and different from previous days. Focus on providing real value while maintaining the brand voice.`
+    prompt: `Create Day ${dayNumber} content. Make it compelling, strategic, and different from previous days. Focus on providing real value while maintaining the brand voice and advancing the Week 1 campaign objectives.`
   };
 };
 
