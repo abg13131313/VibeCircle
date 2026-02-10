@@ -135,6 +135,9 @@ function AppContent({ initialView }: AppContentProps) {
   // Website scraping modal state
   const [showScrapingModal, setShowScrapingModal] = useState(false);
 
+  // Intake form viewing modal state
+  const [showIntakeFormModal, setShowIntakeFormModal] = useState(false);
+
   // Phase navigation & versioning state
   const [phaseVersions, setPhaseVersions] = useState<Record<string, number>>({});
   const [phaseHistory, setPhaseHistory] = useState<Record<string, any[]>>({});
@@ -1151,6 +1154,139 @@ Full content is now available in the dashboard.`);
         setLastInputData(campaign.user_input);
       }
 
+      // Restore agent completion statuses based on saved data
+      console.log('🔄 Restoring agent completion statuses...');
+      const updatedAgents = [...INITIAL_AGENTS];
+
+      // Mark Orchestrator as completed if we have phase data
+      if (campaign.phase_1_outputs || campaign.phase_2_outputs || campaign.phase_3_outputs) {
+        const orchestratorIdx = updatedAgents.findIndex(a => a.id === AgentID.ORCHESTRATOR);
+        if (orchestratorIdx !== -1) {
+          updatedAgents[orchestratorIdx] = {
+            ...updatedAgents[orchestratorIdx],
+            status: 'completed',
+            output: loadedState.product_snapshot || 'Completed'
+          };
+        }
+      }
+
+      // Mark Phase 1 agents as completed
+      if (campaign.phase_1_outputs && Object.keys(campaign.phase_1_outputs).length > 0) {
+        const phase1AgentIds = [AgentID.MARKET_INTEL, AgentID.COMPETITOR_ANALYSIS, AgentID.AUDIENCE_DISCOVERY, AgentID.CHANNEL_INTEL, AgentID.TREND_DETECTION];
+        const agentKeyMap: Record<string, string> = {
+          [AgentID.MARKET_INTEL]: 'market_intel',
+          [AgentID.COMPETITOR_ANALYSIS]: 'competitor',
+          [AgentID.AUDIENCE_DISCOVERY]: 'audience',
+          [AgentID.CHANNEL_INTEL]: 'channel',
+          [AgentID.TREND_DETECTION]: 'trend',
+        };
+
+        phase1AgentIds.forEach(agentId => {
+          const key = agentKeyMap[agentId];
+          if (campaign.phase_1_outputs[key]) {
+            const idx = updatedAgents.findIndex(a => a.id === agentId);
+            if (idx !== -1) {
+              updatedAgents[idx] = {
+                ...updatedAgents[idx],
+                status: 'completed',
+                output: campaign.phase_1_outputs[key]
+              };
+            }
+          }
+        });
+        console.log('✅ Phase 1 agents marked as completed');
+      }
+
+      // Mark Phase 2 agents as completed
+      if (campaign.phase_2_outputs && Object.keys(campaign.phase_2_outputs).length > 0) {
+        const phase2AgentIds = [AgentID.POSITIONING, AgentID.MESSAGING, AgentID.NARRATIVE, AgentID.CAMPAIGN];
+        const agentKeyMap: Record<string, string> = {
+          [AgentID.POSITIONING]: 'positioning',
+          [AgentID.MESSAGING]: 'messaging',
+          [AgentID.NARRATIVE]: 'narrative',
+          [AgentID.CAMPAIGN]: 'campaign',
+        };
+
+        phase2AgentIds.forEach(agentId => {
+          const key = agentKeyMap[agentId];
+          if (campaign.phase_2_outputs[key]) {
+            const idx = updatedAgents.findIndex(a => a.id === agentId);
+            if (idx !== -1) {
+              updatedAgents[idx] = {
+                ...updatedAgents[idx],
+                status: 'completed',
+                output: campaign.phase_2_outputs[key]
+              };
+            }
+          }
+        });
+        console.log('✅ Phase 2 agents marked as completed');
+      }
+
+      // Mark Phase 3 agents as completed
+      if (campaign.phase_3_outputs && Object.keys(campaign.phase_3_outputs).length > 0) {
+        const phase3AgentIds = [AgentID.CONTENT, AgentID.COMMUNITY, AgentID.PERFORMANCE];
+        const agentKeyMap: Record<string, string> = {
+          [AgentID.CONTENT]: 'content',
+          [AgentID.COMMUNITY]: 'community',
+          [AgentID.PERFORMANCE]: 'performance',
+        };
+
+        phase3AgentIds.forEach(agentId => {
+          const key = agentKeyMap[agentId];
+          if (campaign.phase_3_outputs[key]) {
+            const idx = updatedAgents.findIndex(a => a.id === agentId);
+            if (idx !== -1) {
+              updatedAgents[idx] = {
+                ...updatedAgents[idx],
+                status: 'completed',
+                output: campaign.phase_3_outputs[key]
+              };
+            }
+          }
+        });
+        console.log('✅ Phase 3 agents marked as completed');
+      }
+
+      // Mark final compilation as completed if final_plan exists
+      if (campaign.final_plan) {
+        const compilationIdx = updatedAgents.findIndex(a => a.id === 'final_compilation');
+        if (compilationIdx !== -1) {
+          updatedAgents[compilationIdx] = {
+            ...updatedAgents[compilationIdx],
+            status: 'completed',
+            output: campaign.final_plan
+          };
+        }
+        console.log('✅ Final compilation marked as completed');
+      }
+
+      // Mark execution layer agents as completed if data exists
+      if (campaign.selected_tone) {
+        const toneIdx = updatedAgents.findIndex(a => a.id === AgentID.BRAND_TONE_CURATOR);
+        if (toneIdx !== -1) {
+          updatedAgents[toneIdx] = {
+            ...updatedAgents[toneIdx],
+            status: 'completed',
+            output: campaign.brand_tone_options
+          };
+        }
+      }
+
+      if (campaign.execution_layer?.daily_content) {
+        const schedulerIdx = updatedAgents.findIndex(a => a.id === AgentID.DAILY_CONTENT_SCHEDULER);
+        if (schedulerIdx !== -1) {
+          updatedAgents[schedulerIdx] = {
+            ...updatedAgents[schedulerIdx],
+            status: 'completed',
+            output: campaign.execution_layer.daily_content
+          };
+        }
+      }
+
+      setAgents(updatedAgents);
+      console.log('✅ Agent statuses restored successfully');
+
       // Check if campaign has generated content in Supabase
       let hasGeneratedContent = false;
       try {
@@ -1517,8 +1653,9 @@ Full content is now available in the dashboard.`);
           state.phase_1_outputs[agentKeyMap[id] || id] = null;
         }
 
-        // Small delay between agents to be extra safe (2 seconds)
-        await sleep(2000);
+        // Delay between agents to prevent 429 rate limiting (5 seconds)
+        // This ensures we never exceed Gemini API rate limits
+        await sleep(5000);
       }
       setSharedState({ ...state });
       setCurrentPhase('phase1');
@@ -1561,6 +1698,14 @@ Full content is now available in the dashboard.`);
                   className="text-emerald-600 font-bold text-sm bg-emerald-50 px-4 py-2 rounded-lg hover:bg-emerald-100 transition"
                 >
                   🌐 View Website Data
+                </button>
+              )}
+              {(sharedState.user_input || lastInputData) && (
+                <button
+                  onClick={() => setShowIntakeFormModal(true)}
+                  className="text-blue-600 font-bold text-sm bg-blue-50 px-4 py-2 rounded-lg hover:bg-blue-100 transition"
+                >
+                  📋 View Intake Form
                 </button>
               )}
             </div>
@@ -2333,6 +2478,86 @@ Full content is now available in the dashboard.`);
       </main>
 
       {/* Website Scraping Results Modal */}
+      {/* Intake Form Viewing Modal */}
+      {showIntakeFormModal && (
+        <div
+          style={{
+            position: 'fixed',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            backgroundColor: 'rgba(0, 0, 0, 0.5)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 1000,
+            padding: '20px'
+          }}
+          onClick={() => setShowIntakeFormModal(false)}
+        >
+          <div
+            style={{
+              backgroundColor: 'white',
+              borderRadius: '16px',
+              maxWidth: '1200px',
+              width: '100%',
+              maxHeight: '90vh',
+              overflowY: 'auto',
+              position: 'relative',
+              boxShadow: '0 20px 60px rgba(0, 0, 0, 0.3)'
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div
+              style={{
+                position: 'sticky',
+                top: 0,
+                backgroundColor: 'white',
+                borderBottom: '1px solid #E5E7EB',
+                padding: '20px 30px',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                borderRadius: '16px 16px 0 0',
+                zIndex: 10
+              }}
+            >
+              <h2 style={{ fontSize: '24px', fontWeight: '700', color: '#1F2937', margin: 0 }}>
+                📋 Campaign Intake Form
+              </h2>
+              <button
+                onClick={() => setShowIntakeFormModal(false)}
+                style={{
+                  backgroundColor: '#F3F4F6',
+                  border: 'none',
+                  borderRadius: '8px',
+                  padding: '8px 16px',
+                  fontSize: '16px',
+                  fontWeight: '600',
+                  color: '#6B7280',
+                  cursor: 'pointer',
+                  transition: 'background-color 0.2s'
+                }}
+                onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#E5E7EB')}
+                onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#F3F4F6')}
+              >
+                Close
+              </button>
+            </div>
+            <div style={{ padding: '20px' }}>
+              <InputForm
+                onSubmit={() => {}}
+                isLoading={false}
+                initialData={sharedState.user_input || lastInputData}
+                viewMode={true}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Website Scraping Modal */}
       {showScrapingModal && (
         <div
           style={{

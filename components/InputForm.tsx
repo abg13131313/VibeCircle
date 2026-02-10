@@ -5,6 +5,8 @@ import { UserInput } from '../types';
 interface Props {
   onSubmit: (input: UserInput) => void;
   isLoading: boolean;
+  initialData?: UserInput | null; // Add support for pre-filled data
+  viewMode?: boolean; // Add view-only mode to show filled data
 }
 
 const STEP_META = [
@@ -39,40 +41,79 @@ const TONE_PRESETS = [
   'Empathetic', 'Bold', 'Educational', 'Conversational', 'Provocative'
 ];
 
-const InputForm: React.FC<Props> = ({ onSubmit, isLoading }) => {
+const InputForm: React.FC<Props> = ({ onSubmit, isLoading, initialData, viewMode = false }) => {
   const [currentStep, setCurrentStep] = useState(1);
   const totalSteps = 8;
 
-  const [formData, setFormData] = useState({
-    campaign_name: '',
-    product_name: '',
-    brand_logo: '',
-    website_url: '',
-    one_line_description: '',
-    industry: '',
-    stage: 'early_traction',
-    primary_goal: 'leads',
-    goal_details: '',
-    ideal_customer: '',
-    pain_point: '',
-    geography: [] as string[],
-    company_size: '',
-    known_competitors: '',
-    differentiation: '',
-    brand_values: [] as string[],
-    brand_promise: '',
-    brand_story: '',
-    tone_keywords: [] as string[],
-    visual_style_preference: 'modern_minimal',
-    communication_style: 'founder_authentic',
-    content_creator: 'founder',
-    available_time: 'medium',
-    active_channels: [] as string[],
-    biggest_challenge: '',
-    current_audience_size: '',
-    content_frequency: 'few_per_week',
-    monthly_budget: '',
-  });
+  // Initialize form data from props or empty
+  const getInitialFormData = () => {
+    if (!initialData) {
+      return {
+        campaign_name: '',
+        product_name: '',
+        brand_logo: '',
+        website_url: '',
+        one_line_description: '',
+        industry: '',
+        stage: 'early_traction',
+        primary_goal: 'leads',
+        goal_details: '',
+        ideal_customer: '',
+        pain_point: '',
+        geography: [] as string[],
+        company_size: '',
+        known_competitors: '',
+        differentiation: '',
+        brand_values: [] as string[],
+        brand_promise: '',
+        brand_story: '',
+        tone_keywords: [] as string[],
+        visual_style_preference: 'modern_minimal',
+        communication_style: 'founder_authentic',
+        content_creator: 'founder',
+        available_time: 'medium',
+        active_channels: [] as string[],
+        biggest_challenge: '',
+        current_audience_size: '',
+        content_frequency: 'few_per_week',
+        monthly_budget: '',
+      };
+    }
+
+    // Map UserInput to form data
+    return {
+      campaign_name: initialData.campaign_name || '',
+      product_name: initialData.product?.name || initialData.brand_name || '',
+      brand_logo: initialData.brand_logo || '',
+      website_url: initialData.product?.url || '',
+      one_line_description: initialData.product?.one_line_description || '',
+      industry: initialData.business?.industry || '',
+      stage: initialData.business?.stage || 'early_traction',
+      primary_goal: initialData.business?.primary_goal || 'leads',
+      goal_details: initialData.business?.goal_details || '',
+      ideal_customer: initialData.target_market?.ideal_customer || '',
+      pain_point: initialData.target_market?.pain_point || '',
+      geography: initialData.target_market?.geography || [],
+      company_size: initialData.target_market?.company_size || '',
+      known_competitors: initialData.competitive?.known_competitors?.join(', ') || '',
+      differentiation: initialData.competitive?.differentiation || '',
+      brand_values: initialData.brand_identity?.brand_values || [],
+      brand_promise: initialData.brand_identity?.brand_promise || '',
+      brand_story: initialData.brand_identity?.brand_story || '',
+      tone_keywords: initialData.brand_identity?.tone_keywords || [],
+      visual_style_preference: initialData.brand_identity?.visual_style_preference || 'modern_minimal',
+      communication_style: initialData.brand_personality?.communication_style || 'founder_authentic',
+      content_creator: initialData.brand_personality?.content_creator || 'founder',
+      available_time: initialData.brand_personality?.available_time || 'medium',
+      active_channels: initialData.current_state?.active_channels || [],
+      biggest_challenge: initialData.current_state?.biggest_challenge || '',
+      current_audience_size: initialData.current_state?.current_audience_size || '',
+      content_frequency: initialData.current_state?.content_frequency || 'few_per_week',
+      monthly_budget: initialData.monthly_budget?.toString() || '',
+    };
+  };
+
+  const [formData, setFormData] = useState(getInitialFormData());
 
   const [errors, setErrors] = useState<Record<string, string>>({});
 
@@ -207,7 +248,14 @@ const InputForm: React.FC<Props> = ({ onSubmit, isLoading }) => {
       {/* Header */}
       <div className="bg-slate-900 p-8">
         <div className="text-center">
-          <h2 className="text-3xl font-black text-white uppercase tracking-tighter">Strategic Brand Intake</h2>
+          <h2 className="text-3xl font-black text-white uppercase tracking-tighter">
+            {viewMode ? 'Campaign Intake Form (View Mode)' : 'Strategic Brand Intake'}
+          </h2>
+          {viewMode && (
+            <div className="mt-2 inline-flex items-center gap-2 bg-emerald-500/20 text-emerald-300 px-3 py-1 rounded-full text-xs font-bold">
+              <span>✓</span> Completed
+            </div>
+          )}
           <p className="text-slate-400 text-sm mt-2">
             Step {currentStep} of {totalSteps}: {STEP_META[currentStep - 1].title}
           </p>
@@ -627,14 +675,22 @@ const InputForm: React.FC<Props> = ({ onSubmit, isLoading }) => {
             className="flex-1 py-4 bg-slate-50 text-slate-400 font-bold rounded-xl hover:bg-slate-100 disabled:opacity-30 transition">
             Back
           </button>
-          <button onClick={nextStep} disabled={isLoading}
-            className={`flex-[2] py-4 font-bold rounded-xl shadow-lg transition ${
-              currentStep === totalSteps
-                ? 'bg-emerald-600 text-white hover:shadow-emerald-500/30'
-                : 'bg-indigo-600 text-white hover:shadow-indigo-500/30'
-            }`}>
-            {isLoading ? 'Processing...' : (currentStep === totalSteps ? 'Launch Agent Network' : 'Continue')}
-          </button>
+          {viewMode ? (
+            <button
+              onClick={() => window.history.back()}
+              className="flex-[2] py-4 font-bold rounded-xl shadow-lg transition bg-slate-600 text-white hover:shadow-slate-500/30">
+              Close
+            </button>
+          ) : (
+            <button onClick={nextStep} disabled={isLoading}
+              className={`flex-[2] py-4 font-bold rounded-xl shadow-lg transition ${
+                currentStep === totalSteps
+                  ? 'bg-emerald-600 text-white hover:shadow-emerald-500/30'
+                  : 'bg-indigo-600 text-white hover:shadow-indigo-500/30'
+              }`}>
+              {isLoading ? 'Processing...' : (currentStep === totalSteps ? 'Launch Agent Network' : 'Continue')}
+            </button>
+          )}
         </div>
       </div>
     </div>
