@@ -104,7 +104,30 @@ export const contentService = {
       .insert(content)
       .select()
       .single();
-    
+
+    if (error) throw error;
+    return data;
+  },
+
+  async update(id: string, updates: Partial<GeneratedContent>): Promise<GeneratedContent> {
+    const { data, error } = await supabase
+      .from('generated_content')
+      .update(updates)
+      .eq('id', id)
+      .select()
+      .single();
+
+    if (error) throw error;
+    return data;
+  },
+
+  async getById(id: string): Promise<GeneratedContent | null> {
+    const { data, error } = await supabase
+      .from('generated_content')
+      .select('*')
+      .eq('id', id)
+      .single();
+
     if (error) throw error;
     return data;
   }

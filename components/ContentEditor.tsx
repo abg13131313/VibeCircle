@@ -37,8 +37,8 @@ const ContentEditor: React.FC<ContentEditorProps> = ({ strategyId, brandName, on
     if (saved) {
       setContents(JSON.parse(saved));
     } else {
-      // Generate sample content
-      setContents(generateSampleContent());
+      // No demo data - start with empty content list
+      setContents([]);
     }
   }, [strategyId]);
 
@@ -49,41 +49,6 @@ const ContentEditor: React.FC<ContentEditorProps> = ({ strategyId, brandName, on
     }
   }, [contents, strategyId]);
 
-  const generateSampleContent = (): EditableContent[] => {
-    const now = new Date().toISOString();
-    return [
-      {
-        id: generateId(), channel: 'Instagram', channel_type: 'post', title: 'Product Launch Announcement',
-        body: 'Exciting news! We just launched something that will change how you think about [industry]. Our new [product] helps you [benefit] in half the time.\n\nTap the link in bio to learn more.',
-        hashtags: ['launch', 'innovation', 'startup'], cta: 'Link in bio', status: 'draft',
-        variants: [], edit_history: [], created_at: now, updated_at: now
-      },
-      {
-        id: generateId(), channel: 'LinkedIn', channel_type: 'article', title: 'Why We Built This',
-        body: 'After spending 3 years in [industry], I noticed a pattern:\n\nTeams were spending 80% of their time on [problem].\n\nThat\'s why we built [product]. Here are 3 things we learned along the way:\n\n1. [Insight 1]\n2. [Insight 2]\n3. [Insight 3]\n\nWhat\'s your biggest challenge with [problem]?',
-        cta: 'Comment below', status: 'review',
-        variants: [], edit_history: [], created_at: now, updated_at: now
-      },
-      {
-        id: generateId(), channel: 'Twitter', channel_type: 'thread', title: 'Thread: Industry Insights',
-        body: '1/ Most people think [common belief].\n\nBut after analyzing 1000+ data points, we found the opposite is true.\n\nHere\'s what the data actually says (thread):\n\n2/ [Key insight 1]\n\n3/ [Key insight 2]\n\n4/ [Key insight 3]\n\n5/ The takeaway? [Summary]. RT if you found this useful.',
-        hashtags: ['data', 'insights', 'thread'], cta: 'RT and follow', status: 'approved',
-        variants: [], edit_history: [], created_at: now, updated_at: now
-      },
-      {
-        id: generateId(), channel: 'Blog', channel_type: 'article', title: 'The Complete Guide to [Topic]',
-        body: 'Introduction paragraph that hooks the reader with a surprising statistic or bold claim.\n\n## Why [Topic] Matters in 2026\n\nExplanation of the problem space and why readers should care.\n\n## Step 1: [First Step]\n\nDetailed walkthrough with examples.\n\n## Step 2: [Second Step]\n\nMore detail with screenshots or data.\n\n## Conclusion\n\nSummary and call to action.',
-        cta: 'Start your free trial', status: 'draft', seo_score: 72,
-        variants: [], edit_history: [], created_at: now, updated_at: now
-      },
-      {
-        id: generateId(), channel: 'Email', channel_type: 'newsletter', title: 'Welcome to [Brand] - Here\'s What You Get',
-        body: 'Hi [First Name],\n\nWelcome aboard! You just joined [X] other professionals who are [benefit].\n\nHere\'s what you can expect from us:\n\n- Weekly insights on [topic]\n- Exclusive tips from industry experts\n- Early access to new features\n\nTo get started, [CTA action].\n\nCheers,\n[Founder Name]',
-        cta: 'Get started now', status: 'approved',
-        variants: [], edit_history: [], created_at: now, updated_at: now
-      },
-    ];
-  };
 
   const handleSave = () => {
     if (!selectedContent) return;

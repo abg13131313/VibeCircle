@@ -68,6 +68,7 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
         const contentMap: any = {};
         content.forEach((item: any) => {
           contentMap[item.channel_id] = {
+            id: item.id, // Store the database ID for updates
             channel_id: item.channel_id,
             channel_type: item.channel_type,
             channel_name: item.channel_name,
@@ -129,21 +130,27 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
     return merged;
   }, [loadedContent, generatedContent]);
 
-  // Auto-generate Instagram image when modal opens
+  // Load existing Instagram image when modal opens or generate if not exists
   useEffect(() => {
     if (showContentModal && selectedEvent && selectedEvent.channel === 'Instagram' && selectedEvent.content) {
-      // Reset image state
-      setGeneratedImage(null);
-      
-      // Auto-generate image
-      if (selectedEvent.content.caption && selectedEvent.content.visual_concept) {
-        console.log('🎞️ Auto-generating Instagram image...');
-        generateInstagramImageWithAI(
-          selectedEvent.content.caption,
-          selectedEvent.content.hook,
-          selectedEvent.content.visual_concept,
-          true // autoMode = true (no alerts, no download)
-        );
+      // Check if image already exists in the content
+      if (selectedEvent.content.generated_image_url) {
+        console.log('✅ Using existing generated image from database');
+        setGeneratedImage(selectedEvent.content.generated_image_url);
+      } else {
+        // Reset image state and auto-generate if needed
+        setGeneratedImage(null);
+
+        // Auto-generate image only if it doesn't exist
+        if (selectedEvent.content.caption && selectedEvent.content.visual_concept) {
+          console.log('🎞️ No existing image found, generating new image...');
+          generateInstagramImageWithAI(
+            selectedEvent.content.caption,
+            selectedEvent.content.hook,
+            selectedEvent.content.visual_concept,
+            true // autoMode = true (no alerts, no download)
+          );
+        }
       }
     }
   }, [showContentModal, selectedEvent]);
@@ -213,7 +220,7 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
   };
 
   // Generate Instagram image with Gemini Image Generation API
-  const generateInstagramImageWithAI = async (caption: string, hook?: string, visualConcept?: any, autoMode: boolean = false) => {
+  const generateInstagramImageWithAI = async (caption: string, hook?: string, visualConcept?: any, autoMode: boolean = false, isRegeneration: boolean = false) => {
     try {
       setIsGeneratingImage(true);
       console.log('Starting image generation...');
@@ -240,6 +247,42 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
 
       // Store the generated image in state
       setGeneratedImage(finalImageUrl);
+
+      // Save the generated image URL to the database
+      if (selectedEvent && strategyId) {
+        try {
+          console.log('💾 Saving generated image URL to database...');
+
+          // Update the content in the database with the new image URL
+          const updatedContent = {
+            ...selectedEvent.content,
+            generated_image_url: finalImageUrl,
+            image_generated_at: new Date().toISOString()
+          };
+
+          // Get the database ID from loadedContent using the channel_id
+          const contentRecord = loadedContent[selectedEvent.id];
+          if (contentRecord && contentRecord.id) {
+            await db.content.update(contentRecord.id, {
+              content: updatedContent
+            });
+
+            // Update local state
+            contentRecord.content = updatedContent;
+
+            console.log('✅ Image URL saved to database');
+
+            // Show success message if this is a manual regeneration
+            if (isRegeneration && !autoMode) {
+              alert('✅ New image generated and saved successfully!');
+            }
+          } else {
+            console.warn('⚠️ Content not found in database, image will not be persisted');
+          }
+        } catch (dbError) {
+          console.error('❌ Failed to save image URL to database:', dbError);
+        }
+      }
 
       // Download the generated image only if not auto mode
       if (!autoMode) {
@@ -1124,25 +1167,26 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
                             )}
                             <button
                               onClick={() => generateInstagramImageWithAI(
-                                selectedEvent.content.caption, 
+                                selectedEvent.content.caption,
                                 selectedEvent.content.hook,
                                 selectedEvent.content.visual_concept,
-                                false
+                                false,
+                                true // isRegeneration = true
                               )}
                               disabled={isGeneratingImage}
-                              style={{ 
-                                backgroundColor: isGeneratingImage ? colors.gray : colors.primaryDark, 
-                                color: 'white', 
-                                padding: '8px 16px', 
-                                border: 'none', 
-                                borderRadius: '6px', 
-                                fontSize: '13px', 
-                                fontWeight: '600', 
+                              style={{
+                                backgroundColor: isGeneratingImage ? colors.gray : colors.primaryDark,
+                                color: 'white',
+                                padding: '8px 16px',
+                                border: 'none',
+                                borderRadius: '6px',
+                                fontSize: '13px',
+                                fontWeight: '600',
                                 cursor: isGeneratingImage ? 'not-allowed' : 'pointer',
                                 opacity: isGeneratingImage ? 0.6 : 1
                               }}
                             >
-                              {isGeneratingImage ? '⏳ Generating...' : '🏭 Regenerate Visual'}
+                              {isGeneratingImage ? '⏳ Generating...' : '🔄 Generate New Image'}
                             </button>
                           </div>
                         </div>
