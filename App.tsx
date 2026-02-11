@@ -610,9 +610,12 @@ function AppContent({ initialView }: AppContentProps) {
           setSharedState({ ...state });
           updateAgent(id, { status: 'completed', output: res });
 
-          // Save partial results to DB
-          if (currentStrategyId) {
+          // Save partial results to DB (only if has data)
+          if (currentStrategyId && Object.keys(state.phase_2_outputs).length > 0) {
+            console.log('[TERMINAL] 💾 Saving Phase 2 partial results to DB...');
             await db.strategies.update(currentStrategyId, { phase_2_outputs: { ...state.phase_2_outputs } });
+          } else if (currentStrategyId && Object.keys(state.phase_2_outputs).length === 0) {
+            console.log('[TERMINAL] ⚠️ SKIPPED DB save: Phase 2 outputs are empty');
           }
 
           console.log(`✅ ${id} completed successfully`);
@@ -663,9 +666,12 @@ function AppContent({ initialView }: AppContentProps) {
           setSharedState({ ...state });
           updateAgent(id, { status: 'completed', output: res });
 
-          // Save partial results to DB
-          if (currentStrategyId) {
+          // Save partial results to DB (only if has data)
+          if (currentStrategyId && Object.keys(state.phase_3_outputs).length > 0) {
+            console.log('[TERMINAL] 💾 Saving Phase 3 partial results to DB...');
             await db.strategies.update(currentStrategyId, { phase_3_outputs: { ...state.phase_3_outputs } });
+          } else if (currentStrategyId && Object.keys(state.phase_3_outputs).length === 0) {
+            console.log('[TERMINAL] ⚠️ SKIPPED DB save: Phase 3 outputs are empty');
           }
 
           console.log(`✅ ${id} completed successfully`);
@@ -788,16 +794,18 @@ function AppContent({ initialView }: AppContentProps) {
       if (instagramChannel) {
         for (let day = 0; day < 28; day++) {
           const suggestion = instagramChannel.content_suggestions?.[day % (instagramChannel.content_suggestions?.length || 1)];
+          const eventId = `instagram_day_${day + 1}`; // Unique event ID
           placeholders.push({
             brand_id: brandId,
             strategy_id: strategyId,
             channel_id: `instagram_day_${day + 1}`,
+            event_id: eventId, // FIX: Add event_id for unique constraint
             channel_type: 'Instagram',
             channel_name: 'Instagram',
             channel_data: { day: day + 1, week: Math.floor(day / 7) + 1, suggestion },
             content: null,
-            status: 'generated',
-            metadata: { pre_created: true, topic: suggestion?.topic }
+            status: 'not_generated', // FIX: Changed from 'generated' to 'not_generated'
+            metadata: { pre_created: true, topic: suggestion?.topic, is_placeholder: true }
           });
         }
       }
@@ -824,12 +832,84 @@ function AppContent({ initialView }: AppContentProps) {
     }
   };
 
+  // Helper function: Fetch latest strategy context from database (source of truth)
+  const fetchStrategyContext = async (strategyId: string) => {
+    console.log('[TERMINAL] 💾 Fetching latest strategy context from DB for:', strategyId);
+    
+    try {
+      const campaign = await db.strategies.getById(strategyId);
+      
+      if (!campaign) {
+        throw new Error(`Strategy not found in database: ${strategyId}`);
+      }
+      
+      console.log('[TERMINAL] ✅ Strategy context loaded from DB:', {
+        has_intake: !!campaign.user_input,
+        has_phase_1: !!campaign.phase_1_outputs && Object.keys(campaign.phase_1_outputs).length > 0,
+        has_phase_2: !!campaign.phase_2_outputs && Object.keys(campaign.phase_2_outputs).length > 0,
+        has_phase_3: !!campaign.phase_3_outputs && Object.keys(campaign.phase_3_outputs).length > 0,
+        has_final_plan: !!campaign.final_plan,
+        has_selected_tone: !!campaign.selected_tone
+      });
+      
+      // Safety checks: warn if critical phase outputs are missing
+      if (!campaign.phase_1_outputs || Object.keys(campaign.phase_1_outputs).length === 0) {
+        console.warn('[TERMINAL] ⚠️ WARNING: Phase 1 outputs are empty or missing. Market research context unavailable.');
+      }
+      if (!campaign.phase_2_outputs || Object.keys(campaign.phase_2_outputs).length === 0) {
+        console.warn('[TERMINAL] ⚠️ WARNING: Phase 2 outputs are empty or missing. Strategy/positioning context unavailable.');
+      }
+      if (!campaign.phase_3_outputs || Object.keys(campaign.phase_3_outputs).length === 0) {
+        console.warn('[TERMINAL] ⚠️ WARNING: Phase 3 outputs are empty or missing. Execution context unavailable.');
+      }
+      if (!campaign.final_plan) {
+        console.warn('[TERMINAL] ⚠️ WARNING: Final plan is missing. Compiled strategy unavailable.');
+      }
+      
+      return {
+        intake: campaign.user_input ?? {},
+        phase_1_outputs: campaign.phase_1_outputs ?? {},
+        phase_2_outputs: campaign.phase_2_outputs ?? {},
+        phase_3_outputs: campaign.phase_3_outputs ?? {},
+        final_plan: campaign.final_plan ?? {},
+        selected_tone: campaign.selected_tone ?? null,
+        content_360_roadmap: campaign.content_360_roadmap ?? null,
+        execution_layer: campaign.execution_layer ?? null
+      };
+    } catch (error) {
+      console.error('[TERMINAL] ❌ Failed to fetch strategy context from DB:', error);
+      throw error;
+    }
+  };
+
   // Generate content for a specific channel
   const generateChannelContent = async (channelId: string, channelType: string, channelData: any) => {
-    console.log('🚀 Starting content generation for:', channelType);
-    console.log('Channel data:', channelData);
+    console.log('[TERMINAL] 🚀 Starting content generation for:', channelType);
+    console.log('[TERMINAL] Channel ID:', channelId);
+    console.log('[TERMINAL] Channel data:', channelData);
+
+    // CRITICAL: Verify strategyId exists before proceeding
+    if (!currentStrategyId) {
+      const errorMsg = '❌ Cannot generate content: No active strategy ID. Please ensure a campaign is loaded.';
+      console.error('[TERMINAL]', errorMsg);
+      alert(errorMsg);
+      return;
+    }
 
     try {
+      // STEP 1: Fetch latest strategy context from database (SOURCE OF TRUTH)
+      console.log('[TERMINAL] 📥 Fetching latest strategy context from database...');
+      const dbContext = await fetchStrategyContext(currentStrategyId);
+      
+      console.log('[TERMINAL] ✅ Database context retrieved successfully');
+      console.log('[TERMINAL] 📊 Context summary:', {
+        intake_fields: Object.keys(dbContext.intake).length,
+        phase_1_agents: Object.keys(dbContext.phase_1_outputs).length,
+        phase_2_agents: Object.keys(dbContext.phase_2_outputs).length,
+        phase_3_agents: Object.keys(dbContext.phase_3_outputs).length,
+        has_final_plan: !!dbContext.final_plan && Object.keys(dbContext.final_plan).length > 0
+      });
+      
       // Import the platform-specific generators
       const {
         generateInstagramContent,
@@ -840,19 +920,30 @@ function AppContent({ initialView }: AppContentProps) {
         generateEmailContent
       } = await import('./services/geminiService');
 
-      // Get strategy context
+      // STEP 2: Build strategy context FROM DATABASE ONLY (not from in-memory state)
+      console.log('[TERMINAL] 🏗️ Building strategy context from DB fields...');
       const strategy = {
-        positioning: stateRef.current.final_plan?.positioning,
-        messaging: stateRef.current.final_plan?.messaging,
-        audience: stateRef.current.final_plan?.target_audience,
-        pain_points: stateRef.current.final_plan?.pain_points,
-        unique_value: stateRef.current.final_plan?.unique_value_proposition,
-        market_analysis: stateRef.current.phase_1_outputs,
-        differentiation: stateRef.current.phase_2_outputs,
-        expertise: stateRef.current.phase_3_outputs
+        // User intake (critical for private domains / non-public info)
+        intake: dbContext.intake,
+        
+        // Phase outputs (analysis pipeline results)
+        positioning: dbContext.final_plan?.positioning,
+        messaging: dbContext.final_plan?.messaging,
+        audience: dbContext.final_plan?.target_audience,
+        pain_points: dbContext.final_plan?.pain_points,
+        unique_value: dbContext.final_plan?.unique_value_proposition,
+        market_analysis: dbContext.phase_1_outputs,
+        differentiation: dbContext.phase_2_outputs,
+        expertise: dbContext.phase_3_outputs
       };
+      
+      console.log('[TERMINAL] ✅ Strategy context built from DB');
+      console.log('[TERMINAL] 🎯 Using intake data:', !!strategy.intake);
+      console.log('[TERMINAL] 🎯 Using phase 1 outputs:', Object.keys(strategy.market_analysis).length, 'agents');
+      console.log('[TERMINAL] 🎯 Using phase 2 outputs:', Object.keys(strategy.differentiation).length, 'agents');
+      console.log('[TERMINAL] 🎯 Using phase 3 outputs:', Object.keys(strategy.expertise).length, 'agents');
 
-      const selectedTone = stateRef.current.selected_tone;
+      const selectedTone = dbContext.selected_tone;
       const suggestion = channelData.content_suggestions?.[0] || channelData;
 
       let generatedContent;
@@ -914,12 +1005,17 @@ function AppContent({ initialView }: AppContentProps) {
       
       // Save to Supabase generated_content table
       if (currentStrategyId && selectedBrandId) {
-        console.log('💾 Saving generated content to Supabase...');
+        console.log('[TERMINAL] 💾 Saving generated content to Supabase...');
+        console.log('[TERMINAL] 📌 Channel ID:', channelId);
+        console.log('[TERMINAL] 📌 Event ID (unique post):', channelId); // event_id = channelId for uniqueness
+        
         try {
-          await db.content.create({
+          // Use upsert instead of create to handle duplicates gracefully
+          await db.content.upsert({
             brand_id: selectedBrandId,
             strategy_id: currentStrategyId,
             channel_id: channelId,
+            event_id: channelId, // FIX: Add event_id to allow multiple posts per channel
             channel_type: suggestion?.type || 'General',
             channel_name: channelType,
             channel_data: channelData,
@@ -927,20 +1023,23 @@ function AppContent({ initialView }: AppContentProps) {
             status: 'generated',
             created_by: null,
             metadata: {
-              suggestion: suggestion
+              suggestion: suggestion,
+              context_source: 'database', // Flag that this used DB context
+              generation_timestamp: new Date().toISOString()
             }
           } as any);
-          console.log('✅ Content saved to Supabase database');
+          console.log('[TERMINAL] ✅ Content upserted to Supabase database');
           
           // Trigger calendar refresh by dispatching custom event
           window.dispatchEvent(new CustomEvent('contentGenerated', { detail: { channelId } }));
           
         } catch (dbError) {
-          console.error('⚠️ Failed to save to database (content still in memory):', dbError);
+          console.error('[TERMINAL] ⚠️ Failed to save to database (content still in memory):', dbError);
         }
       }
 
       // Show success message with preview
+      console.log('[TERMINAL] ✅ Content generation complete');
       alert(`✅ ${channelType} content generated successfully!
 
 Preview:
@@ -948,9 +1047,29 @@ ${JSON.stringify(generatedContent, null, 2).substring(0, 500)}...
 
 Full content is now available in the dashboard.`);
 
-    } catch (error) {
-      console.error('❌ Error generating channel content:', error);
-      alert(`Failed to generate ${channelType} content. Please try again.\n\nError: ${error}`);
+    } catch (error: any) {
+      console.error('[TERMINAL] ❌ Error generating channel content:', error);
+      
+      // Check if error is from DB fetch
+      if (error.message && error.message.includes('Strategy not found')) {
+        alert(`❌ Cannot generate content: Strategy not found in database.
+
+The campaign may have been deleted or is not accessible. Please reload the page or select a different campaign.`);
+      } else if (error.message && (error.message.includes('fetch') || error.message.includes('network'))) {
+        alert(`❌ Cannot generate content: Unable to fetch latest strategy from database.
+
+Database connection issue detected. The generated content may be incomplete or use stale data.
+
+Error: ${error.message}
+
+Please check your internet connection and try again.`);
+      } else {
+        alert(`❌ Failed to generate ${channelType} content.
+
+Error: ${error.message || error}
+
+Please try again or contact support if the issue persists.`);
+      }
     }
   };
 
@@ -1339,10 +1458,12 @@ Full content is now available in the dashboard.`);
         console.log('📊 Phase 1 completed, showing research checkpoint');
         navigateToView('checkpoint');
       } else if (campaign.user_input) {
-        console.log('📝 Campaign has user_input but no phase outputs - queuing auto-resume');
-        navigateToView('processing');
-        // Store data for auto-resume via effect (avoids stale closure from setTimeout)
-        pendingResumeRef.current = { input: campaign.user_input, strategyId: campaignId };
+        console.log('[TERMINAL] 📝 Campaign has user_input but no phase outputs');
+        console.log('[TERMINAL] ⚠️ NOT auto-resuming orchestration - user must manually trigger if needed');
+        // FIX: Do NOT auto-resume orchestration
+        // This was causing phase outputs to be wiped on every app reload
+        // Instead, show checkpoint page and let user manually continue if needed
+        navigateToView('checkpoint');
       } else {
         console.log('📝 Campaign has no data, redirecting to input form');
         navigateToView('input');
@@ -1370,20 +1491,49 @@ Full content is now available in the dashboard.`);
     // Store input data for potential retry
     setLastInputData(input);
 
-    // Don't navigate again - we're already on processing page
-    const state: SharedState = {
-      user_input: input,
-      product_snapshot: null,
+    // FIX: Load existing phase outputs from DB before resuming
+    // Do NOT overwrite with empty objects
+    console.log('[TERMINAL] 📥 Loading existing phase outputs from DB before resume...');
+    let existingPhaseOutputs = {
       phase_1_outputs: {},
       phase_2_outputs: {},
       phase_3_outputs: {},
       final_plan: null
     };
+    
+    try {
+      const campaign = await db.strategies.getById(existingStrategyId);
+      if (campaign) {
+        existingPhaseOutputs = {
+          phase_1_outputs: campaign.phase_1_outputs || {},
+          phase_2_outputs: campaign.phase_2_outputs || {},
+          phase_3_outputs: campaign.phase_3_outputs || {},
+          final_plan: campaign.final_plan || null
+        };
+        console.log('[TERMINAL] ✅ Existing phase outputs loaded:', {
+          phase_1_keys: Object.keys(existingPhaseOutputs.phase_1_outputs).length,
+          phase_2_keys: Object.keys(existingPhaseOutputs.phase_2_outputs).length,
+          phase_3_keys: Object.keys(existingPhaseOutputs.phase_3_outputs).length
+        });
+      }
+    } catch (err) {
+      console.error('[TERMINAL] ⚠️ Could not load existing phase outputs:', err);
+    }
+
+    // Don't navigate again - we're already on processing page
+    const state: SharedState = {
+      user_input: input,
+      product_snapshot: null,
+      phase_1_outputs: existingPhaseOutputs.phase_1_outputs,  // FIX: Preserve existing data
+      phase_2_outputs: existingPhaseOutputs.phase_2_outputs,  // FIX: Preserve existing data
+      phase_3_outputs: existingPhaseOutputs.phase_3_outputs,  // FIX: Preserve existing data
+      final_plan: existingPhaseOutputs.final_plan  // FIX: Preserve existing data
+    };
     setSharedState(state);
 
     try {
       // Update existing strategy status to in_progress
-      console.log('💾 Updating existing strategy status to in_progress...');
+      console.log('[TERMINAL] 💾 Updating existing strategy status to in_progress...');
       await db.strategies.update(existingStrategyId, {
         status: 'in_progress'
       });
@@ -1391,7 +1541,7 @@ Full content is now available in the dashboard.`);
       // Run the same orchestration pipeline as startOrchestration
       await runOrchestrationPipeline(input, state, strategyIdRef);
     } catch (error: any) {
-      console.error('❌ Resume orchestration failed:', error);
+      console.error('[TERMINAL] ❌ Resume orchestration failed:', error);
       setErrorMessage(error?.message || "Orchestration failed.");
       navigateToView('error');
     } finally {
@@ -1495,12 +1645,14 @@ Full content is now available in the dashboard.`);
               try {
                 await db.websiteScraping.create({
                   strategy_id: currentStrategyId,
-                  brand_id: selectedBrand?.id || '',
+                  brand_id: selectedBrandId || '',
                   url: scrapedData.url,
                   success: scrapedData.success,
                   page_title: scrapedData.metadata.title,
                   meta_description: scrapedData.metadata.description,
-                  meta_keywords: scrapedData.metadata.keywords,
+                  meta_keywords: Array.isArray(scrapedData.metadata.keywords) 
+                    ? scrapedData.metadata.keywords.join(', ') 
+                    : scrapedData.metadata.keywords,
                   og_title: scrapedData.metadata.og_title,
                   og_description: scrapedData.metadata.og_description,
                   og_image: scrapedData.metadata.og_image,
@@ -1544,7 +1696,7 @@ Full content is now available in the dashboard.`);
               try {
                 await db.websiteScraping.create({
                   strategy_id: currentStrategyId,
-                  brand_id: selectedBrand?.id || '',
+                  brand_id: selectedBrandId || '',
                   url: input.product.url,
                   success: false,
                   error: scrapedData.error,
@@ -1640,12 +1792,15 @@ Full content is now available in the dashboard.`);
           setSharedState({ ...state });
           updateAgent(id, { status: 'completed', output: res });
           console.log(`✅ ${id} completed`);
-          // Save partial results to DB as each agent completes
-          if (strategyIdRef) {
+          // Save partial results to DB as each agent completes (only if has data)
+          if (strategyIdRef && Object.keys(state.phase_1_outputs).length > 0) {
+            console.log('[TERMINAL] 💾 Saving Phase 1 partial results to DB...');
             await db.strategies.update(strategyIdRef, {
               phase_1_outputs: { ...state.phase_1_outputs }
             });
             console.log(`💾 Partial Phase 1 save after ${id}`);
+          } else if (strategyIdRef && Object.keys(state.phase_1_outputs).length === 0) {
+            console.log('[TERMINAL] ⚠️ SKIPPED DB save: Phase 1 outputs are empty');
           }
         } catch (e: any) {
           console.error(`❌ ${id} failed:`, e);
@@ -1671,7 +1826,22 @@ Full content is now available in the dashboard.`);
     <div className="min-h-screen bg-slate-50 pb-12">
       <nav className="bg-white border-b border-slate-200 px-8 py-4 sticky top-0 z-[100] shadow-sm">
         <div className="max-w-7xl mx-auto flex items-center justify-between">
-          <div className="flex items-center space-x-3">
+          <div 
+            className="flex items-center space-x-3 cursor-pointer" 
+            onClick={() => navigateToView('brand_selection')}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                navigateToView('brand_selection');
+              }
+            }}
+            tabIndex={0}
+            role="button"
+            aria-label="Go to home"
+            style={{ transition: 'opacity 0.2s' }}
+            onMouseEnter={(e) => { e.currentTarget.style.opacity = '0.8'; }}
+            onMouseLeave={(e) => { e.currentTarget.style.opacity = '1'; }}
+          >
             <div className="bg-indigo-600 w-10 h-10 rounded-xl flex items-center justify-center text-white shadow-lg shadow-indigo-200">
               <i className="fas fa-brain"></i>
             </div>
@@ -2362,7 +2532,7 @@ Full content is now available in the dashboard.`);
                       generatedContent={sharedState.generated_content || {}}
                       onGenerateChannel={generateChannelContent}
                       strategyId={currentStrategyId}
-                      brandName={sharedState.user_input?.brand_name || sharedState.user_input?.product_name}
+                      brandName={sharedState.user_input?.brand_name || sharedState.user_input?.product?.name}
                       brandLogo={sharedState.user_input?.brand_logo}
                     />
                   ) : (

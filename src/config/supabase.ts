@@ -52,7 +52,9 @@ export type GeneratedContent = {
   channel_name: string;
   channel_data: any;
   content: any;
-  status: 'generated' | 'scheduled' | 'published' | 'archived';
+  status: 'generated' | 'not_generated' | 'scheduled' | 'published' | 'archived';
+  event_id?: string;  // NEW: Unique identifier for each calendar event
+  scheduled_date?: string;  // NEW: Date for scheduling
   scheduled_at?: string;
   published_at?: string;
   published_url?: string;

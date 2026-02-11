@@ -109,6 +109,28 @@ export const contentService = {
     return data;
   },
 
+  // NEW: Upsert method to insert or update based on unique constraint
+  async upsert(content: Partial<GeneratedContent>): Promise<GeneratedContent> {
+    console.log('[TERMINAL] 🔄 Upserting content with event_id:', content.event_id);
+    
+    const { data, error } = await supabase
+      .from('generated_content')
+      .upsert(content, {
+        onConflict: 'strategy_id,channel_id,event_id',
+        ignoreDuplicates: false // Update existing row if conflict
+      })
+      .select()
+      .single();
+
+    if (error) {
+      console.error('[TERMINAL] ❌ Upsert failed:', error);
+      throw error;
+    }
+    
+    console.log('[TERMINAL] ✅ Content upserted successfully, id:', data.id);
+    return data;
+  },
+
   async update(id: string, updates: Partial<GeneratedContent>): Promise<GeneratedContent> {
     const { data, error } = await supabase
       .from('generated_content')

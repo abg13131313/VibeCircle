@@ -48,7 +48,21 @@ const PhaseNavigator: React.FC<PhaseNavigatorProps> = ({
           const isCompleted = completedPhases.has(phase.id);
           const isCurrent = currentPhase === phase.id;
           const isHovered = hoveredPhase === phase.id;
-          const isAccessible = isCompleted || isCurrent;
+          
+          // FIX: Allow navigation to completed phases OR phases that follow completed ones
+          // This enables users to revisit Strategy, Execution, and Compile after Phase 3
+          const canAccessByCompletion = isCompleted || isCurrent;
+          
+          // Also allow access if any later phase is completed (sequential access)
+          let canAccessBySequence = false;
+          for (let i = index + 1; i < PHASES.length; i++) {
+            if (completedPhases.has(PHASES[i].id)) {
+              canAccessBySequence = true;
+              break;
+            }
+          }
+          
+          const isAccessible = canAccessByCompletion || canAccessBySequence;
           const version = phaseVersions[phase.id] || 1;
           const showRestart = showRestartConfirm === phase.id;
 
@@ -62,7 +76,7 @@ const PhaseNavigator: React.FC<PhaseNavigatorProps> = ({
                   flexDirection: 'column',
                   alignItems: 'center',
                   padding: '12px 6px 10px',
-                  cursor: isAccessible ? 'pointer' : 'default',
+                  cursor: isAccessible ? 'pointer' : 'not-allowed',
                   background: isCurrent
                     ? 'rgba(99, 102, 241, 0.25)'
                     : isHovered && isAccessible
@@ -79,6 +93,13 @@ const PhaseNavigator: React.FC<PhaseNavigatorProps> = ({
                     onNavigateToPhase(phase.id);
                   }
                 }}
+                title={
+                  !isAccessible 
+                    ? `Complete previous phases to unlock ${phase.label}` 
+                    : isCompleted 
+                    ? `${phase.label} completed - Click to review` 
+                    : `View ${phase.label} phase`
+                }
               >
                 {/* Phase indicator circle */}
                 <div style={{

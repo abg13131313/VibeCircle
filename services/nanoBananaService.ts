@@ -1,9 +1,9 @@
 /**
- * Instagram Image Generation using Gemini gemini-2.0-flash-exp (native image generation)
+ * Instagram Image Generation using Gemini gemini-2.5-flash-image (native image generation)
  *
  * FLOW:
  * 1. Get Instagram post caption
- * 2. Use Gemini gemini-2.0-flash-exp to generate image directly
+ * 2. Use Gemini gemini-2.5-flash-image to generate image directly
  * 3. Return base64 image data URL
  */
 
@@ -61,11 +61,11 @@ Requirements:
 - Square format (1:1 aspect ratio)
 - High quality, detailed imagery`;
 
-    log('Calling Gemini gemini-2.0-flash-exp for image generation...');
+    log('Calling Gemini gemini-2.5-flash-image for image generation...');
 
     // Use Gemini's native image generation with responseModalities
     const response = await genAI.models.generateContent({
-      model: 'gemini-2.0-flash-exp',
+      model: 'gemini-2.5-flash-image',
       contents: imagePrompt,
       config: {
         responseModalities: ['IMAGE', 'TEXT'],

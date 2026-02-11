@@ -64,23 +64,55 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
         const content = await db.content.getByStrategy(strategyId);
         console.log('✅ Loaded', content.length, 'content items from database');
         
+        // NOTE: One-time cleanup logic removed - use SQL migration instead
+        // Run SUPABASE_FIX_PLACEHOLDER_STATUS.sql to fix bad placeholder data
+        
         // Transform content array into lookup object by channel_id
         const contentMap: any = {};
         content.forEach((item: any) => {
+          // FIX: Derive UI status from content presence (defensive)
+          // NEVER trust DB status alone - always verify content exists
+          const hasContent = !!(item.content && (
+            item.content.caption || 
+            item.content.hook || 
+            item.content.text || 
+            item.content.title ||
+            Object.keys(item.content).length > 0
+          ));
+          
+          const derivedStatus = hasContent ? 'generated' : 'not_generated';
+          
+          console.log('[TERMINAL] 📦 Processing content item:', {
+            channel_id: item.channel_id,
+            event_id: item.event_id,
+            db_status: item.status,
+            derived_status: derivedStatus,
+            has_content: hasContent,
+            content_preview: item.content ? (item.content.hook || item.content.caption?.substring(0, 50) || 'content exists') : 'null'
+          });
+          
           contentMap[item.channel_id] = {
             id: item.id, // Store the database ID for updates
             channel_id: item.channel_id,
+            event_id: item.event_id,
             channel_type: item.channel_type,
             channel_name: item.channel_name,
             channel_data: item.channel_data,
             content: item.content,
             generated_at: item.generated_at,
-            status: item.status
+            status: derivedStatus // FIX: Use derived status, not DB status
           };
         });
         
         setLoadedContent(contentMap);
-        console.log('✅ Content loaded:', Object.keys(contentMap));
+        console.log('[TERMINAL] ✅ Content map created with', Object.keys(contentMap).length, 'entries');
+        if (Object.keys(contentMap).length > 0) {
+          const sampleKey = Object.keys(contentMap)[0];
+          console.log('[TERMINAL] 📊 Sample content entry for', sampleKey, ':', {
+            has_content: !!contentMap[sampleKey].content,
+            status: contentMap[sampleKey].status
+          });
+        }
       } catch (error) {
         console.error('❌ Failed to load content from database:', error);
       } finally {
@@ -113,6 +145,15 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
       Object.keys(generatedContent).forEach(key => {
         const item = generatedContent[key];
         if (item && item.channel_id) {
+          // FIX: Derive status from content presence (defensive)
+          const hasContent = !!(item.content && (
+            item.content.caption || 
+            item.content.hook || 
+            item.content.text || 
+            item.content.title ||
+            Object.keys(item.content).length > 0
+          ));
+          
           // Use channel_id as the key (matches eventId format used in calendar)
           merged[item.channel_id] = {
             channel_id: item.channel_id,
@@ -121,7 +162,7 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
             channel_data: item.channel_data,
             content: item.content,
             generated_at: item.generated_at,
-            status: item.status || 'generated'
+            status: hasContent ? 'generated' : 'not_generated' // FIX: Derive from content
           };
         }
       });
@@ -337,9 +378,11 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
         const suggestion = instagramChannel.content_suggestions?.[day % (instagramChannel.content_suggestions?.length || 1)];
         const eventId = `instagram_day_${day + 1}`;
         
-        // Check if THIS SPECIFIC content exists (by exact eventId match)
-        const hasContent = !!mergedContent[eventId];
-        const contentData = mergedContent[eventId]?.content || null;
+        // FIX: Check if content actually exists (not just placeholder)
+        // Content is only "generated" if content field is populated AND status is 'generated'
+        const dbRow = mergedContent[eventId];
+        const hasActualContent = dbRow && dbRow.content != null && dbRow.status === 'generated';
+        const contentData = hasActualContent ? dbRow.content : null;
         
         events.push({
           id: eventId,
@@ -353,7 +396,7 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
           topic: suggestion?.topic || `Day ${day + 1} Post`,
           description: suggestion?.description || 'Daily Instagram content',
           priority: day < 7 ? 'high' : day < 14 ? 'medium' : 'low',
-          status: hasContent ? 'generated' : 'not_generated',
+          status: hasActualContent ? 'generated' : 'not_generated',
           estimatedTime: '30 min',
           content: contentData
         });
@@ -838,15 +881,73 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
                       {event.topic}
                     </h3>
 
-                    {/* Description */}
-                    <p style={{
-                      fontSize: '13px',
-                      color: '#6B7280',
-                      lineHeight: '1.5',
-                      marginBottom: '12px'
-                    }}>
-                      {event.description}
-                    </p>
+                    {/* Description or Generated Content Preview */}
+                    {event.status === 'generated' && event.content ? (
+                      <div>
+                        {/* Show preview of generated content */}
+                        <div style={{
+                          backgroundColor: '#F0FDF4',
+                          border: '2px solid #10B981',
+                          borderRadius: '8px',
+                          padding: '12px',
+                          marginBottom: '12px'
+                        }}>
+                          <div style={{
+                            fontSize: '11px',
+                            fontWeight: '700',
+                            color: '#10B981',
+                            marginBottom: '6px',
+                            textTransform: 'uppercase',
+                            letterSpacing: '0.5px'
+                          }}>
+                            ✅ Generated Content Preview
+                          </div>
+                          <p style={{
+                            fontSize: '13px',
+                            color: '#1F2937',
+                            lineHeight: '1.5',
+                            margin: 0,
+                            display: '-webkit-box',
+                            WebkitLineClamp: 3,
+                            WebkitBoxOrient: 'vertical',
+                            overflow: 'hidden'
+                          }}>
+                            {event.content.hook || event.content.caption?.substring(0, 120) || event.content.title || 'Content generated'}
+                            {(event.content.caption?.length > 120 || event.content.hook) && '...'}
+                          </p>
+                        </div>
+                      </div>
+                    ) : (
+                      <div>
+                        {/* Placeholder state - Not generated yet */}
+                        <div style={{
+                          backgroundColor: '#FEF3C7',
+                          border: '2px dashed #F59E0B',
+                          borderRadius: '8px',
+                          padding: '12px',
+                          marginBottom: '12px'
+                        }}>
+                          <div style={{
+                            fontSize: '11px',
+                            fontWeight: '700',
+                            color: '#D97706',
+                            marginBottom: '6px',
+                            textTransform: 'uppercase',
+                            letterSpacing: '0.5px'
+                          }}>
+                            ⏳ Not Generated Yet
+                          </div>
+                          <p style={{
+                            fontSize: '13px',
+                            color: '#92400E',
+                            lineHeight: '1.5',
+                            margin: 0
+                          }}>
+                            {event.description || 'Click Generate below to create AI-powered content for this post'}
+                          </p>
+                        </div>
+                      </div>
+                    )}
 
                     {/* Footer */}
                     <div style={{
