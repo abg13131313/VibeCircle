@@ -674,10 +674,263 @@ export async function compileFinalPlan(state: SharedState): Promise<any> {
 // PLATFORM-SPECIFIC CONTENT GENERATORS
 // ========================================
 
+/**
+ * GLOBAL TONE & STYLE ENFORCEMENT HELPER
+ * Builds concrete, enforceable tone rules for ALL content channels
+ * Ensures consistency across Instagram, LinkedIn, Twitter, YouTube, Blog, Email
+ */
+export const buildVoiceBlock = (selectedTone: any): string => {
+  if (!selectedTone || !selectedTone.name) {
+    console.log('[TERMINAL] ⚠️ No tone provided, using default professional tone');
+    return `
+VOICE & STYLE (must-follow):
+- Brand tone: Professional (default)
+- Writing style: Clear, modern, confident
+- Voice: Credible, approachable, value-focused
+- Avoid: Jargon, clichés, generic templates
+- Keep voice consistent across platforms, adapt only format
+`;
+  }
+  
+  const toneName = selectedTone.name;
+  const toneKey = toneName.toLowerCase();
+  const characteristics = selectedTone.voice_characteristics || [];
+  
+  console.log('[TERMINAL] 🎭 Building voice block for tone:', toneName);
+  console.log('[TERMINAL] ✍️ Voice characteristics:', characteristics.join(', ') || 'N/A');
+  
+  // Build base enforcement block
+  let voiceBlock = `
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+⚡ CRITICAL VOICE & STYLE ENFORCEMENT - ${toneName.toUpperCase()}
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+You MUST write in the "${toneName}" tone. This is NON-NEGOTIABLE.
+Every hook, body paragraph, and CTA must reflect this voice.
+`;
+  
+  if (characteristics.length > 0) {
+    voiceBlock += `\nVoice characteristics: ${characteristics.join(', ')}\n`;
+  }
+  
+  // Tone-specific concrete rules
+  if (toneKey.includes('innovative') || toneKey.includes('pioneering')) {
+    voiceBlock += `
+STYLE RULES for ${toneName}:
+✅ Language: Futuristic, confident, crisp, visionary, bold
+✅ Frame concepts as NEW category creation or first-principles thinking
+✅ Use forward-looking vocabulary: "breakthrough", "reimagine", "disrupt", "pioneer", "frontier", "next-gen", "revolutionary"
+✅ Avoid: Generic advice, clichés like "game-changer", conservative framing, safe/cautious language, hedging
+✅ Sentence structure: Bold declarative statements, crisp declarations, confident assertions
+✅ CTA style: Visionary, forward-looking, action-oriented ("Join the frontier", "Be first", "Lead the shift")
+✅ Wit/humor: Light conceptual wit (1 clever analogy max), avoid jokes
+✅ Consistency: ALL content (hook, body, CTA) must reflect this pioneering voice
+`;
+  } else if (toneKey.includes('witty') || toneKey.includes('clever') || toneKey.includes('playful')) {
+    voiceBlock += `
+STYLE RULES for ${toneName}:
+✅ Language: Clever, playful, conversational, sharp, unexpected twists
+✅ Use wordplay, surprising analogies, or light irony (1-2 per post max)
+✅ Wit should enhance message, not distract—value first, clever second
+✅ Avoid: Cringe humor, forced jokes, over-punning, meme-speak, excessive emojis
+✅ Sentence structure: Conversational, natural speech patterns, occasional punch lines
+✅ CTA style: Playful invitation with a wink ("Ready to break the rules?", "Let's make finance fun")
+✅ Balance: Be witty but not silly; clever but not confusing
+✅ Consistency: Maintain playful edge throughout (hook, body, CTA)
+`;
+  } else if (toneKey.includes('professional') || toneKey.includes('authoritative') || toneKey.includes('expert')) {
+    voiceBlock += `
+STYLE RULES for ${toneName}:
+✅ Language: Clear, credible, data-driven, expert, precise, authoritative
+✅ Use industry terminology correctly and confidently
+✅ Back claims with expertise, research, proven methods, or data points
+✅ Avoid: Hype, exaggeration, casual slang, unsubstantiated claims
+✅ Sentence structure: Clear declarative statements, logical flow, evidence-based
+✅ CTA style: Direct, results-focused, outcome-driven
+✅ Wit/humor: Minimal—prioritize clarity and credibility
+✅ Consistency: Maintain professional authority throughout
+`;
+  } else if (toneKey.includes('casual') || toneKey.includes('friendly') || toneKey.includes('conversational')) {
+    voiceBlock += `
+STYLE RULES for ${toneName}:
+✅ Language: Conversational, warm, relatable, approachable, human
+✅ Use contractions, natural speech patterns, "you/we" language
+✅ Include relatable scenarios or personal touches
+✅ Avoid: Formal jargon, corporate-speak, stiff phrasing, pretentiousness
+✅ Sentence structure: Short, natural, like talking to a friend
+✅ CTA style: Friendly invitation, encouraging, inclusive
+✅ Wit/humor: Natural, light, conversational (not forced)
+✅ Consistency: Keep warm and approachable throughout
+`;
+  } else if (toneKey.includes('bold') || toneKey.includes('provocative') || toneKey.includes('contrarian')) {
+    voiceBlock += `
+STYLE RULES for ${toneName}:
+✅ Language: Direct, provocative, challenging, contrarian, bold
+✅ Challenge assumptions, question status quo, present unpopular truths
+✅ Use strong declarative statements, confident assertions
+✅ Avoid: Safe/neutral language, hedging, apologetic tone, both-sides-ism
+✅ Sentence structure: Punchy, declarative, powerful
+✅ CTA style: Dare, challenge, provoke action ("Ready to break the rules?", "Join the rebellion")
+✅ Wit/humor: Sharp, edgy (if appropriate), but not mean-spirited
+✅ Consistency: Maintain bold edge throughout
+`;
+  } else if (toneKey.includes('empathetic') || toneKey.includes('supportive') || toneKey.includes('nurturing')) {
+    voiceBlock += `
+STYLE RULES for ${toneName}:
+✅ Language: Understanding, supportive, validating, human, compassionate
+✅ Acknowledge pain points with genuine empathy
+✅ Use "we" and "us" to create solidarity and connection
+✅ Avoid: Clinical detachment, dismissive language, toxic positivity, hype
+✅ Sentence structure: Warm, understanding, patient
+✅ CTA style: Supportive, nurturing, inclusive ("Let's do this together", "You've got this")
+✅ Wit/humor: Gentle, uplifting (not sarcastic or ironic)
+✅ Consistency: Maintain empathetic warmth throughout
+`;
+  } else {
+    // Generic fallback for other tones
+    voiceBlock += `
+STYLE RULES for ${toneName}:
+✅ Write consistently in the "${toneName}" voice throughout ALL content
+✅ Match the voice characteristics: ${characteristics.join(', ') || 'as defined above'}
+✅ Avoid contradicting or diluting the selected brand tone
+✅ Keep tone consistent across hook, body, and CTA
+✅ Adapt tone to platform format, but never lose the core voice
+`;
+  }
+  
+  voiceBlock += `
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+`;
+  
+  return voiceBlock;
+};
+
 // INSTAGRAM CONTENT GENERATOR
-export const generateInstagramContent = async (strategy: any, selectedTone: any, suggestion: any, dayNumber?: number) => {
+/**
+ * Extract hooks from existing Instagram content for anti-repetition
+ */
+const extractUsedHooks = (existingContent: any[]): string[] => {
+  const hooks: string[] = [];
+  
+  for (const item of existingContent) {
+    if (!item.content) continue;
+    
+    // Prefer explicit hook field
+    if (item.content.hook) {
+      hooks.push(item.content.hook.trim());
+    }
+    // Fallback: extract first line from caption
+    else if (item.content.caption) {
+      const firstLine = item.content.caption.split('\n')[0].trim();
+      if (firstLine) {
+        hooks.push(firstLine);
+      }
+    }
+  }
+  
+  return hooks;
+};
+
+/**
+ * Check if a new hook is too similar to existing hooks
+ */
+const isDuplicateHook = (newHook: string, usedHooks: string[]): boolean => {
+  // Normalize: lowercase, remove punctuation, emojis, extra spaces
+  const normalize = (text: string): string => {
+    return text
+      .toLowerCase()
+      .replace(/[\u{1F300}-\u{1F9FF}]/gu, '') // Remove emojis
+      .replace(/[^\w\s]/g, '') // Remove punctuation
+      .replace(/\s+/g, ' ') // Collapse spaces
+      .trim();
+  };
+  
+  const normalizedNew = normalize(newHook);
+  
+  for (const existingHook of usedHooks) {
+    const normalizedExisting = normalize(existingHook);
+    
+    // Exact match
+    if (normalizedNew === normalizedExisting) {
+      return true;
+    }
+    
+    // High overlap: check if 70%+ of words are shared
+    const newWords = new Set(normalizedNew.split(' '));
+    const existingWords = new Set(normalizedExisting.split(' '));
+    
+    const intersection = [...newWords].filter(word => existingWords.has(word));
+    const overlapRatio = intersection.length / Math.max(newWords.size, existingWords.size);
+    
+    if (overlapRatio > 0.7) {
+      return true;
+    }
+  }
+  
+  return false;
+};
+
+export const generateInstagramContent = async (
+  strategy: any, 
+  selectedTone: any, 
+  suggestion: any, 
+  dayNumber?: number,
+  strategyId?: string // NEW: Pass strategy ID for DB lookup
+) => {
   const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
   const model = "gemini-2.0-flash";
+  
+  // ANTI-REPETITION: Load existing Instagram hooks from DB
+  let usedHooks: string[] = [];
+  if (strategyId) {
+    try {
+      console.log('[TERMINAL] 🧠 Novelty guard: Loading existing Instagram hooks...');
+      
+      // Import db service dynamically to avoid circular dependencies
+      const { db } = await import('../src/services/database');
+      
+      // Fetch all Instagram content for this strategy
+      const allContent = await db.content.getByStrategy(strategyId);
+      const instagramContent = allContent.filter(
+        (item: any) => item.channel_name === 'Instagram' && item.content
+      );
+      
+      usedHooks = extractUsedHooks(instagramContent);
+      
+      console.log('[TERMINAL] 🧠 Novelty guard: Loaded', usedHooks.length, 'existing IG hooks');
+      if (usedHooks.length > 0) {
+        console.log('[TERMINAL] 📋 Sample hooks:', usedHooks.slice(0, 3).map(h => h.substring(0, 50) + '...'));
+      }
+    } catch (error) {
+      console.warn('[TERMINAL] ⚠️ Failed to load existing hooks (proceeding without anti-repetition):', error);
+    }
+  }
+  
+  // Build novelty constraint block (max 15 hooks to avoid prompt bloat)
+  const hooksSample = usedHooks.slice(0, 15);
+  const noveltyConstraint = hooksSample.length > 0 
+    ? `
+⚠️ CRITICAL NOVELTY CONSTRAINT - ANTI-REPETITION GUARD:
+The following hooks have ALREADY been used in this campaign. You MUST NOT reuse or paraphrase these:
+
+${hooksSample.map((hook, idx) => `${idx + 1}. "${hook}"`).join('\n')}
+
+REQUIRED EMOTIONAL ANGLES (choose a NEW one):
+- Curiosity (spark interest with a question or mystery)
+- Relief (promise to solve a painful problem)
+- Empowerment (make them feel capable)
+- Contrarian insight (challenge common beliefs)
+- Social proof (tap into FOMO or community)
+- Simplicity (cut through complexity)
+- Fear-to-control (acknowledge anxiety, offer mastery)
+
+Your hook MUST:
+✅ Use a completely different emotional angle than existing hooks
+✅ Start with a fresh phrase structure
+✅ Avoid near-synonyms or paraphrases of existing hooks
+✅ Be distinctly different from all ${usedHooks.length} previous hooks
+`
+    : '';
   
   // Extract industry context for visual design
   const industryContext = {
@@ -687,6 +940,11 @@ export const generateInstagramContent = async (strategy: any, selectedTone: any,
     positioning: strategy?.positioning,
     competitors: strategy?.differentiation
   };
+  
+  // Use global voice block builder (consistent across all channels)
+  const voiceBlock = buildVoiceBlock(selectedTone);
+  
+  console.log('[TERMINAL] 🧾 Voice block preview (Instagram):', voiceBlock.substring(0, 200) + '...');
   
   const systemInstruction = `You are an expert Instagram content strategist AND visual designer creating scroll-stopping content.
 
@@ -699,7 +957,9 @@ ${JSON.stringify({
   unique_value: strategy?.unique_value
 }, null, 2)}
 
-BRAND TONE:
+${voiceBlock}
+
+BRAND TONE REFERENCE (for context):
 ${JSON.stringify(selectedTone, null, 2)}
 
 INDUSTRY CONTEXT:
@@ -709,6 +969,8 @@ CONTENT BRIEF:
 ${JSON.stringify(suggestion, null, 2)}
 
 DAY: ${dayNumber || 'Next post'}
+
+${noveltyConstraint}
 
 INSTAGRAM BEST PRACTICES YOU MUST FOLLOW:
 - First line is CRITICAL - it's the hook that stops the scroll
@@ -845,36 +1107,78 @@ Return JSON:
 IMPORTANT: The visual_concept MUST be detailed, industry-specific, and use modern design trends. Make it scroll-stopping!
 Make it READY TO COPY-PASTE. No placeholders, no [INSERT HERE], actual complete content.`;
 
-  return withRetry(async () => {
-    console.log('📡 [TERMINAL] Calling Gemini API - Model:', model);
-    const response = await ai.models.generateContent({
-      model,
-      contents: 'Create an Instagram post with stunning visual concept that delivers real value, aligns with our positioning, reflects our industry, and follows Instagram best practices. Make it scroll-stopping and actionable.',
-      config: {
-        responseMimeType: "application/json",
-        systemInstruction
+  // Main generation function with retry logic
+  const generateWithRetry = async (retryAttempt: number = 0): Promise<any> => {
+    const isRetry = retryAttempt > 0;
+    
+    // Build prompt with stronger constraint on retry
+    const userPrompt = isRetry
+      ? 'RETRY: Your previous hook was too similar to existing hooks. Generate a completely DIFFERENT Instagram post with a fresh hook using a NEW emotional angle (contrarian/curiosity/empowerment). Make it scroll-stopping and distinctly different.'
+      : 'Create an Instagram post with stunning visual concept that delivers real value, aligns with our positioning, reflects our industry, and follows Instagram best practices. Make it scroll-stopping and actionable.';
+    
+    if (isRetry) {
+      console.log('[TERMINAL] 🔁 Duplicate hook detected, retrying with stronger constraint (attempt', retryAttempt + 1, ')...');
+    }
+    
+    const response = await withRetry(async () => {
+      console.log('📡 [TERMINAL] Calling Gemini API - Model:', model);
+      const apiResponse = await ai.models.generateContent({
+        model,
+        contents: userPrompt,
+        config: {
+          responseMimeType: "application/json",
+          systemInstruction
+        }
+      });
+      
+      console.log('📊 [TERMINAL] Response received, parsing JSON...');
+      const responseText = apiResponse.text || '{}';
+      
+      try {
+        const parsed = JSON.parse(responseText);
+        console.log('✅ [TERMINAL] JSON parsed successfully');
+        return parsed;
+      } catch (error) {
+        console.error('❌ [TERMINAL] JSON Parse Error:', error);
+        console.error('📝 [TERMINAL] Raw response:', responseText.substring(0, 500));
+        throw new Error('Invalid JSON response from AI: ' + responseText.substring(0, 200));
       }
     });
     
-    console.log('📊 [TERMINAL] Response received, parsing JSON...');
-    const responseText = response.text || '{}';
-    
-    try {
-      const parsed = JSON.parse(responseText);
-      console.log('✅ [TERMINAL] JSON parsed successfully');
-      return parsed;
-    } catch (error) {
-      console.error('❌ [TERMINAL] JSON Parse Error:', error);
-      console.error('📝 [TERMINAL] Raw response:', responseText.substring(0, 500));
-      throw new Error('Invalid JSON response from AI: ' + responseText.substring(0, 200));
+    // Post-generation duplicate detection
+    if (response.hook && usedHooks.length > 0) {
+      const isDuplicate = isDuplicateHook(response.hook, usedHooks);
+      
+      if (isDuplicate) {
+        console.log('[TERMINAL] ⚠️ Duplicate hook detected:', response.hook.substring(0, 60) + '...');
+        
+        // Retry once with stronger constraint
+        if (retryAttempt === 0) {
+          console.log('[TERMINAL] 🔁 Retrying generation with stronger novelty constraint...');
+          return generateWithRetry(1);
+        } else {
+          console.log('[TERMINAL] ⚠️ Hook still similar after retry, but proceeding (cost control)');
+        }
+      } else {
+        console.log('[TERMINAL] ✅ Hook is unique (different from', usedHooks.length, 'existing hooks)');
+      }
     }
-  });
+    
+    return response;
+  };
+
+  return generateWithRetry();
 };
 
 // LINKEDIN CONTENT GENERATOR
 export const generateLinkedInContent = async (strategy: any, selectedTone: any, suggestion: any) => {
   const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
   const model = "gemini-2.0-flash";
+  
+  // Use global voice block builder (consistent across all channels)
+  const voiceBlock = buildVoiceBlock(selectedTone);
+  
+  console.log('[TERMINAL] 🧾 Voice block preview (LinkedIn):', voiceBlock.substring(0, 200) + '...');
   
   const systemInstruction = `You are a LinkedIn content strategist creating professional thought leadership content.
 
@@ -886,7 +1190,9 @@ ${JSON.stringify({
   competitive_advantage: strategy?.differentiation
 }, null, 2)}
 
-BRAND TONE:
+${voiceBlock}
+
+BRAND TONE REFERENCE (for context):
 ${JSON.stringify(selectedTone, null, 2)}
 
 CONTENT BRIEF:
@@ -945,6 +1251,11 @@ export const generateTwitterContent = async (strategy: any, selectedTone: any, s
   const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
   const model = "gemini-2.0-flash";
   
+  // Use global voice block builder (consistent across all channels)
+  const voiceBlock = buildVoiceBlock(selectedTone);
+  
+  console.log('[TERMINAL] 🧾 Voice block preview (Twitter):', voiceBlock.substring(0, 200) + '...');
+  
   const systemInstruction = `You are a Twitter/X content strategist creating ${contentType === 'thread' ? 'engaging threads' : 'viral tweets'}.
 
 STRATEGIC CONTEXT:
@@ -954,7 +1265,9 @@ ${JSON.stringify({
   hot_takes: strategy?.differentiation
 }, null, 2)}
 
-BRAND TONE:
+${voiceBlock}
+
+BRAND TONE REFERENCE (for context):
 ${JSON.stringify(selectedTone, null, 2)}
 
 CONTENT BRIEF:
@@ -1031,6 +1344,11 @@ export const generateYouTubeContent = async (strategy: any, selectedTone: any, s
   const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
   const model = "gemini-2.0-flash";
   
+  // Use global voice block builder (consistent across all channels)
+  const voiceBlock = buildVoiceBlock(selectedTone);
+  
+  console.log('[TERMINAL] 🧾 Voice block preview (YouTube):', voiceBlock.substring(0, 200) + '...');
+  
   const systemInstruction = `You are a YouTube content strategist creating ${videoType === 'long' ? 'full video scripts' : 'YouTube Shorts scripts'}.
 
 STRATEGIC CONTEXT:
@@ -1041,7 +1359,9 @@ ${JSON.stringify({
   solutions: strategy?.solutions
 }, null, 2)}
 
-BRAND TONE:
+${voiceBlock}
+
+BRAND TONE REFERENCE (for context):
 ${JSON.stringify(selectedTone, null, 2)}
 
 CONTENT BRIEF:
@@ -1136,6 +1456,11 @@ export const generateBlogContent = async (strategy: any, selectedTone: any, sugg
   const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
   const model = "gemini-2.0-flash";
   
+  // Use global voice block builder (consistent across all channels)
+  const voiceBlock = buildVoiceBlock(selectedTone);
+  
+  console.log('[TERMINAL] 🧾 Voice block preview (Blog):', voiceBlock.substring(0, 200) + '...');
+  
   const systemInstruction = `You are an SEO content writer creating comprehensive blog posts.
 
 STRATEGIC CONTEXT:
@@ -1146,7 +1471,9 @@ ${JSON.stringify({
   audience_questions: strategy?.pain_points
 }, null, 2)}
 
-BRAND TONE:
+${voiceBlock}
+
+BRAND TONE REFERENCE (for context):
 ${JSON.stringify(selectedTone, null, 2)}
 
 CONTENT BRIEF:
@@ -1219,6 +1546,11 @@ export const generateEmailContent = async (strategy: any, selectedTone: any, sug
   const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
   const model = "gemini-2.0-flash";
   
+  // Use global voice block builder (consistent across all channels)
+  const voiceBlock = buildVoiceBlock(selectedTone);
+  
+  console.log('[TERMINAL] 🧾 Voice block preview (Email):', voiceBlock.substring(0, 200) + '...');
+  
   const systemInstruction = `You are an email marketing specialist creating high-converting ${emailType} emails.
 
 STRATEGIC CONTEXT:
@@ -1229,7 +1561,9 @@ ${JSON.stringify({
   conversion_goals: strategy?.goals
 }, null, 2)}
 
-BRAND TONE:
+${voiceBlock}
+
+BRAND TONE REFERENCE (for context):
 ${JSON.stringify(selectedTone, null, 2)}
 
 CONTENT BRIEF:

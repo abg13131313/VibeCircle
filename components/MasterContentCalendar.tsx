@@ -172,29 +172,26 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
   }, [loadedContent, generatedContent]);
 
   // Load existing Instagram image when modal opens or generate if not exists
+  // FIX: Auto-load Instagram image when modal opens (DB-first for ALL events)
   useEffect(() => {
-    if (showContentModal && selectedEvent && selectedEvent.channel === 'Instagram' && selectedEvent.content) {
-      // Check if image already exists in the content
-      if (selectedEvent.content.generated_image_url) {
-        console.log('✅ Using existing generated image from database');
-        setGeneratedImage(selectedEvent.content.generated_image_url);
-      } else {
-        // Reset image state and auto-generate if needed
-        setGeneratedImage(null);
-
-        // Auto-generate image only if it doesn't exist
-        if (selectedEvent.content.caption && selectedEvent.content.visual_concept) {
-          console.log('🎞️ No existing image found, generating new image...');
-          generateInstagramImageWithAI(
-            selectedEvent.content.caption,
-            selectedEvent.content.hook,
-            selectedEvent.content.visual_concept,
-            true // autoMode = true (no alerts, no download)
-          );
+    const loadInstagramImage = async () => {
+      if (showContentModal && selectedEvent && selectedEvent.channel === 'Instagram' && selectedEvent.content && strategyId) {
+        // Use DB-first approach for ALL Instagram events
+        const imageUrl = await ensureInstagramImage(
+          strategyId,
+          selectedEvent.id, // channelId
+          selectedEvent.id, // eventId (same as channelId for Instagram)
+          selectedEvent.content
+        );
+        
+        if (imageUrl) {
+          setGeneratedImage(imageUrl);
         }
       }
-    }
-  }, [showContentModal, selectedEvent]);
+    };
+
+    loadInstagramImage();
+  }, [showContentModal, selectedEvent, strategyId]);
   
   // Copy content to clipboard
   const copyToClipboard = (text: string) => {
@@ -204,6 +201,114 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
       console.error('Failed to copy:', err);
       alert('❌ Failed to copy content');
     });
+  };
+
+  /**
+   * DB-FIRST Instagram Image Generation
+   * Always checks database first for existing image, only generates if missing
+   * Works for ALL Instagram events regardless of week/day
+   */
+  const ensureInstagramImage = async (
+    strategyId: string, 
+    channelId: string, 
+    eventId: string,
+    content: any
+  ): Promise<string | null> => {
+    try {
+      console.log('[TERMINAL] 🔍 Checking DB for existing Instagram image...');
+      console.log('[TERMINAL] 📌 Strategy:', strategyId);
+      console.log('[TERMINAL] 📌 Channel:', channelId);
+      console.log('[TERMINAL] 📌 Event:', eventId);
+
+      // STEP 1: Fetch latest content from DB
+      const allContent = await db.content.getByStrategy(strategyId);
+      const contentRecord = allContent.find((item: any) => 
+        item.channel_id === channelId && 
+        item.event_id === eventId
+      );
+
+      // STEP 2: Check if image URL already exists
+      if (contentRecord?.content?.generated_image_url) {
+        console.log('[TERMINAL] ✅ Using existing Instagram image from DB for', eventId);
+        console.log('[TERMINAL] 🖼️ Image URL:', contentRecord.content.generated_image_url.substring(0, 100) + '...');
+        return contentRecord.content.generated_image_url;
+      }
+
+      // STEP 3: No image found - generate new one
+      console.log('[TERMINAL] 🧩 No image found in DB, generating for', eventId);
+      
+      setIsGeneratingImage(true);
+      
+      // Extract image prompt
+      const imagePrompt = content?.visual_concept?.image_generation_prompt?.trim()
+        || content?.caption?.trim()
+        || '';
+      
+      if (!imagePrompt) {
+        console.log('[TERMINAL] ❌ No image generation prompt available');
+        setIsGeneratingImage(false);
+        return null;
+      }
+
+      console.log('[TERMINAL] 🎨 Using image generation prompt:', imagePrompt.substring(0, 150) + '...');
+      console.log('[TERMINAL] 📊 Prompt source:', content?.visual_concept?.image_generation_prompt ? 'visual_concept.image_generation_prompt' : 'caption (fallback)');
+
+      // Generate image
+      const result = await generateInstagramImageWithNanoBanana(
+        content?.visual_concept,
+        imagePrompt,
+        brandName,
+        content
+      );
+
+      console.log('[TERMINAL] ✅ Image generated successfully:', result.requestId);
+
+      // Overlay brand logo if available
+      let finalImageUrl = result.imageUrl;
+      if (brandLogo) {
+        try {
+          console.log('[TERMINAL] 🎨 Overlaying brand logo...');
+          finalImageUrl = await overlayBrandLogo(result.imageUrl, brandLogo);
+          console.log('[TERMINAL] ✅ Brand logo overlaid');
+        } catch (logoError) {
+          console.log('[TERMINAL] ⚠️ Logo overlay failed:', logoError);
+        }
+      }
+
+      // STEP 4: Persist image URL to DB
+      if (contentRecord?.id) {
+        try {
+          console.log('[TERMINAL] 💾 Saving image URL to DB...');
+          
+          const updatedContent = {
+            ...contentRecord.content,
+            generated_image_url: finalImageUrl,
+            image_generated_at: new Date().toISOString()
+          };
+
+          await db.content.update(contentRecord.id, {
+            content: updatedContent
+          });
+
+          // Update local cache
+          if (loadedContent[channelId]) {
+            loadedContent[channelId].content = updatedContent;
+          }
+
+          console.log('[TERMINAL] ✅ Image URL saved to DB');
+        } catch (dbError) {
+          console.log('[TERMINAL] ⚠️ Failed to save image URL to DB:', dbError);
+        }
+      }
+
+      setIsGeneratingImage(false);
+      return finalImageUrl;
+
+    } catch (error: any) {
+      console.log('[TERMINAL] ❌ Error in ensureInstagramImage:', error?.message);
+      setIsGeneratingImage(false);
+      return null;
+    }
   };
 
   // Overlay brand logo on image using canvas
@@ -261,18 +366,37 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
   };
 
   // Generate Instagram image with Gemini Image Generation API
-  const generateInstagramImageWithAI = async (caption: string, hook?: string, visualConcept?: any, autoMode: boolean = false, isRegeneration: boolean = false) => {
+  const generateInstagramImageWithAI = async (content: any, autoMode: boolean = false, isRegeneration: boolean = false) => {
     try {
       setIsGeneratingImage(true);
-      console.log('Starting image generation...');
+      console.log('[TERMINAL] 🖼️ Starting image generation...');
+      
+      // FIX: Use structured image_generation_prompt field, NOT caption
+      // The AI text generator already creates a dedicated prompt for images
+      const imagePrompt = content?.visual_concept?.image_generation_prompt?.trim()
+        || content?.caption?.trim()
+        || '';
+      
+      if (!imagePrompt) {
+        const errorMsg = 'No image generation prompt available. Please regenerate the post content first.';
+        console.error('[TERMINAL] ❌', errorMsg);
+        if (!autoMode) alert(errorMsg);
+        setIsGeneratingImage(false);
+        return;
+      }
+      
+      console.log('[TERMINAL] 🎨 Using image generation prompt:', imagePrompt.substring(0, 150) + (imagePrompt.length > 150 ? '...' : ''));
+      console.log('[TERMINAL] 📊 Prompt source:', content?.visual_concept?.image_generation_prompt ? 'visual_concept.image_generation_prompt' : 'caption (fallback)');
 
+      // NEW: Pass full post content for headline derivation
       const result = await generateInstagramImageWithNanoBanana(
-        visualConcept,
-        caption,
-        brandName
+        content?.visual_concept,
+        imagePrompt, // FIX: Pass the structured prompt, not caption
+        brandName,
+        content // NEW: Pass full content for deriving on-image headline/subline
       );
 
-      console.log('Image generated successfully:', result.requestId);
+      console.log('[TERMINAL] ✅ Image generated successfully:', result.requestId);
 
       // Overlay brand logo if available
       let finalImageUrl = result.imageUrl;
@@ -1267,13 +1391,20 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
                               </button>
                             )}
                             <button
-                              onClick={() => generateInstagramImageWithAI(
-                                selectedEvent.content.caption,
-                                selectedEvent.content.hook,
-                                selectedEvent.content.visual_concept,
-                                false,
-                                true // isRegeneration = true
-                              )}
+                              onClick={async () => {
+                                // FIX: Use DB-first approach for manual regeneration too
+                                if (strategyId && selectedEvent) {
+                                  const imageUrl = await ensureInstagramImage(
+                                    strategyId,
+                                    selectedEvent.id,
+                                    selectedEvent.id,
+                                    selectedEvent.content
+                                  );
+                                  if (imageUrl) {
+                                    setGeneratedImage(imageUrl);
+                                  }
+                                }
+                              }}
                               disabled={isGeneratingImage}
                               style={{
                                 backgroundColor: isGeneratingImage ? colors.gray : colors.primaryDark,

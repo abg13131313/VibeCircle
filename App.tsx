@@ -866,6 +866,21 @@ function AppContent({ initialView }: AppContentProps) {
         console.warn('[TERMINAL] ⚠️ WARNING: Final plan is missing. Compiled strategy unavailable.');
       }
       
+      // DEBUG: Log what user actually selected for tone/style
+      console.log('[TERMINAL] ═══════════════════════════════════════════════');
+      console.log('[TERMINAL] 🎭 BRAND TONE & STYLE - USER SELECTIONS FROM DB:');
+      console.log('[TERMINAL] ═══════════════════════════════════════════════');
+      if (campaign.selected_tone) {
+        console.log('[TERMINAL] ✅ Selected Tone Object:', JSON.stringify(campaign.selected_tone, null, 2));
+        console.log('[TERMINAL] 🎭 Tone Name:', campaign.selected_tone.name || 'N/A');
+        console.log('[TERMINAL] 🎭 Tone ID:', campaign.selected_tone.tone_id || 'N/A');
+        console.log('[TERMINAL] 🎭 Voice Characteristics:', campaign.selected_tone.voice_characteristics || 'N/A');
+        console.log('[TERMINAL] 📝 Description:', campaign.selected_tone.description?.substring(0, 100) + '...' || 'N/A');
+      } else {
+        console.log('[TERMINAL] ⚠️ NO TONE SELECTED - Will use default professional tone');
+      }
+      console.log('[TERMINAL] ═══════════════════════════════════════════════');
+      
       return {
         intake: campaign.user_input ?? {},
         phase_1_outputs: campaign.phase_1_outputs ?? {},
@@ -944,6 +959,14 @@ function AppContent({ initialView }: AppContentProps) {
       console.log('[TERMINAL] 🎯 Using phase 3 outputs:', Object.keys(strategy.expertise).length, 'agents');
 
       const selectedTone = dbContext.selected_tone;
+      
+      // VERIFY: Log tone usage for debugging
+      console.log('[TERMINAL] 🎭 Tone used for generation:', selectedTone ? JSON.stringify(selectedTone, null, 2) : 'NONE');
+      if (selectedTone?.name) {
+        console.log('[TERMINAL] 🎭 Tone name:', selectedTone.name);
+        console.log('[TERMINAL] 🎭 Tone characteristics:', selectedTone.voice_characteristics || 'N/A');
+      }
+      
       const suggestion = channelData.content_suggestions?.[0] || channelData;
 
       let generatedContent;
@@ -953,7 +976,13 @@ function AppContent({ initialView }: AppContentProps) {
 
       if (channelLower.includes('instagram')) {
         console.log('📷 Generating Instagram content...');
-        generatedContent = await generateInstagramContent(strategy, selectedTone, suggestion);
+        generatedContent = await generateInstagramContent(
+          strategy, 
+          selectedTone, 
+          suggestion,
+          undefined, // dayNumber (not used yet)
+          currentStrategyId // NEW: Pass strategy ID for anti-repetition
+        );
       }
       else if (channelLower.includes('linkedin')) {
         console.log('💼 Generating LinkedIn content...');
