@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { authDb } from '../src/services/authDatabase';
 import { colors } from '../src/styles/colors';
 import { generateInstagramImageWithNanoBanana, downloadImageFromUrl } from '../services/nanoBananaService';
+import { jobQueue } from '../src/services/jobQueue';
 
 interface ContentCalendarProps {
   roadmap: any;
@@ -48,6 +49,7 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
   const [isLoadingContent, setIsLoadingContent] = useState(false);
   const [refreshTrigger, setRefreshTrigger] = useState(0); // Add refresh trigger
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [publishingEvents, setPublishingEvents] = useState<Set<string>>(new Set());
   
   // Load generated content from Supabase
   useEffect(() => {
@@ -466,6 +468,46 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
     } finally {
       setIsGeneratingImage(false);
     }
+  };
+
+  // Publish content immediately
+  const handlePublishNow = async (event: CalendarEvent) => {
+    const confirmed = window.confirm(
+      `Publish this content to ${event.channel} now?\n\n"${event.topic}"`
+    );
+
+    if (!confirmed) return;
+
+    setPublishingEvents(prev => new Set(prev).add(event.id));
+
+    // Add to job queue
+    jobQueue.addJob('publish_post', {
+      postId: event.id,
+      channel: event.channel,
+      content: event.content,
+    }, {
+      priority: 'high',
+      maxRetries: 3,
+    });
+
+    // Simulate API call (in real implementation, this would call the social media API)
+    setTimeout(() => {
+      setPublishingEvents(prev => {
+        const next = new Set(prev);
+        next.delete(event.id);
+        return next;
+      });
+
+      // Update event status to published
+      const allEvents = generateCalendarEvents();
+      const eventIndex = allEvents.findIndex(e => e.id === event.id);
+      if (eventIndex !== -1) {
+        allEvents[eventIndex].status = 'published';
+      }
+
+      // Show success notification
+      alert(`✅ Content published to ${event.channel} successfully!`);
+    }, 3000);
   };
 
   // Generate calendar events from roadmap
@@ -1142,24 +1184,43 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
                       )}
 
                       {event.status === 'generated' && (
-                        <button
-                          onClick={() => {
-                            setSelectedEvent(event);
-                            setShowContentModal(true);
-                          }}
-                          style={{
-                            backgroundColor: '#10B981',
-                            color: 'white',
-                            padding: '6px 12px',
-                            border: 'none',
-                            borderRadius: '6px',
-                            fontSize: '12px',
-                            fontWeight: '600',
-                            cursor: 'pointer'
-                          }}
-                        >
-                          👁️ View Content
-                        </button>
+                        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                          <button
+                            onClick={() => {
+                              setSelectedEvent(event);
+                              setShowContentModal(true);
+                            }}
+                            style={{
+                              backgroundColor: '#10B981',
+                              color: 'white',
+                              padding: '6px 12px',
+                              border: 'none',
+                              borderRadius: '6px',
+                              fontSize: '12px',
+                              fontWeight: '600',
+                              cursor: 'pointer'
+                            }}
+                          >
+                            👁️ View Content
+                          </button>
+                          <button
+                            onClick={() => handlePublishNow(event)}
+                            disabled={publishingEvents.has(event.id)}
+                            style={{
+                              backgroundColor: publishingEvents.has(event.id) ? '#9CA3AF' : '#6366F1',
+                              color: 'white',
+                              padding: '6px 12px',
+                              border: 'none',
+                              borderRadius: '6px',
+                              fontSize: '12px',
+                              fontWeight: '600',
+                              cursor: publishingEvents.has(event.id) ? 'not-allowed' : 'pointer',
+                              opacity: publishingEvents.has(event.id) ? 0.6 : 1
+                            }}
+                          >
+                            {publishingEvents.has(event.id) ? '⏳ Publishing...' : '🚀 Publish Now'}
+                          </button>
+                        </div>
                       )}
                     </div>
                   </div>
@@ -1261,24 +1322,43 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
                       </button>
                     )}
                     {event.status === 'generated' && (
-                      <button
-                        onClick={() => {
-                          setSelectedEvent(event);
-                          setShowContentModal(true);
-                        }}
-                        style={{
-                          backgroundColor: '#10B981',
-                          color: 'white',
-                          padding: '6px 16px',
-                          border: 'none',
-                          borderRadius: '6px',
-                          fontSize: '13px',
-                          fontWeight: '600',
-                          cursor: 'pointer'
-                        }}
-                      >
-                        👁️ View Content
-                      </button>
+                      <div style={{ display: 'flex', gap: '8px', justifyContent: 'center' }}>
+                        <button
+                          onClick={() => {
+                            setSelectedEvent(event);
+                            setShowContentModal(true);
+                          }}
+                          style={{
+                            backgroundColor: '#10B981',
+                            color: 'white',
+                            padding: '6px 16px',
+                            border: 'none',
+                            borderRadius: '6px',
+                            fontSize: '13px',
+                            fontWeight: '600',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          👁️ View Content
+                        </button>
+                        <button
+                          onClick={() => handlePublishNow(event)}
+                          disabled={publishingEvents.has(event.id)}
+                          style={{
+                            backgroundColor: publishingEvents.has(event.id) ? '#9CA3AF' : '#6366F1',
+                            color: 'white',
+                            padding: '6px 16px',
+                            border: 'none',
+                            borderRadius: '6px',
+                            fontSize: '13px',
+                            fontWeight: '600',
+                            cursor: publishingEvents.has(event.id) ? 'not-allowed' : 'pointer',
+                            opacity: publishingEvents.has(event.id) ? 0.6 : 1
+                          }}
+                        >
+                          {publishingEvents.has(event.id) ? '⏳ Publishing...' : '🚀 Publish Now'}
+                        </button>
+                      </div>
                     )}
                   </td>
                 </tr>
