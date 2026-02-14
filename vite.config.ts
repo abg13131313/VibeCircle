@@ -11,8 +11,11 @@ export default defineConfig(({ mode }) => {
       },
       plugins: [react()],
       define: {
-        'process.env.API_KEY': JSON.stringify(env.GEMINI_API_KEY),
-        'process.env.GEMINI_API_KEY': JSON.stringify(env.GEMINI_API_KEY)
+        // ❌ SECURITY FIX: API keys removed from frontend bundle
+        // All AI operations now go through backend API (see /api directory)
+        // Previous vulnerability: API keys were compiled into JavaScript bundle
+        // 'process.env.API_KEY': JSON.stringify(env.GEMINI_API_KEY),  // REMOVED
+        // 'process.env.GEMINI_API_KEY': JSON.stringify(env.GEMINI_API_KEY)  // REMOVED
       },
       resolve: {
         alias: {
