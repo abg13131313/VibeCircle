@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import type { ScheduledPost } from '../types';
+import { scheduler } from '../src/services/scheduler';
+import { jobQueue } from '../src/services/jobQueue';
 
 interface SchedulingQueueProps {
   strategyId: string | null;
@@ -28,6 +30,7 @@ const SchedulingQueue: React.FC<SchedulingQueueProps> = ({ strategyId, brandName
   const [selectedWeek, setSelectedWeek] = useState(0);
   const [showScheduleModal, setShowScheduleModal] = useState(false);
   const [newPost, setNewPost] = useState({ channel: 'Instagram', content_preview: '', scheduled_time: '', auto_publish: false });
+  const [publishingPosts, setPublishingPosts] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     const saved = localStorage.getItem(`mm_schedule_${strategyId}`);
@@ -55,6 +58,15 @@ const SchedulingQueue: React.FC<SchedulingQueueProps> = ({ strategyId, brandName
       engagement_prediction: { estimated_reach: Math.floor(Math.random() * 3000) + 500, best_time_score: Math.floor(Math.random() * 30) + 60, audience_overlap: 0 }
     };
     setPosts(prev => [...prev, post].sort((a, b) => new Date(a.scheduled_time).getTime() - new Date(b.scheduled_time).getTime()));
+
+    // If auto-publish is enabled, schedule the job
+    if (newPost.auto_publish) {
+      scheduler.schedulePost(post, async (postId) => {
+        await publishPost(postId);
+      });
+      console.log(`📅 Auto-publish scheduled for ${post.scheduled_time}`);
+    }
+
     setShowScheduleModal(false);
     setNewPost({ channel: 'Instagram', content_preview: '', scheduled_time: '', auto_publish: false });
   };
@@ -65,6 +77,52 @@ const SchedulingQueue: React.FC<SchedulingQueueProps> = ({ strategyId, brandName
 
   const removePost = (id: string) => {
     setPosts(prev => prev.filter(p => p.id !== id));
+  };
+
+  // Publish a post immediately
+  const publishPost = async (postId: string) => {
+    const post = posts.find(p => p.id === postId);
+    if (!post) return;
+
+    setPublishingPosts(prev => new Set(prev).add(postId));
+    updatePostStatus(postId, 'publishing');
+
+    // Add to job queue
+    jobQueue.addJob('publish_post', {
+      postId: post.id,
+      channel: post.channel,
+      content: post.content_preview,
+    }, {
+      priority: 'high',
+      maxRetries: 3,
+    });
+
+    // Simulate API call (in real implementation, this would call the social media API)
+    setTimeout(() => {
+      updatePostStatus(postId, 'published');
+      setPublishingPosts(prev => {
+        const next = new Set(prev);
+        next.delete(postId);
+        return next;
+      });
+
+      // Show success notification
+      console.log(`✅ Post published to ${post.channel}`);
+    }, 3000);
+  };
+
+  // Publish Now handler
+  const handlePublishNow = (postId: string) => {
+    const post = posts.find(p => p.id === postId);
+    if (!post) return;
+
+    const confirmed = window.confirm(
+      `Publish this post to ${post.channel} now?\n\n"${post.content_preview.substring(0, 100)}..."`
+    );
+
+    if (confirmed) {
+      publishPost(postId);
+    }
   };
 
   // Group by date for calendar view
@@ -89,6 +147,19 @@ const SchedulingQueue: React.FC<SchedulingQueueProps> = ({ strategyId, brandName
     const now = new Date();
     return d.toDateString() === now.toDateString() && p.status !== 'published';
   });
+
+  // Get scheduler and job queue stats
+  const [schedulerStats, setSchedulerStats] = useState(scheduler.getStats());
+  const [jobQueueStats, setJobQueueStats] = useState(jobQueue.getStats());
+
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setSchedulerStats(scheduler.getStats());
+      setJobQueueStats(jobQueue.getStats());
+    }, 5000);
+
+    return () => clearInterval(interval);
+  }, []);
 
   return (
     <div style={{ maxWidth: '1400px', margin: '0 auto', padding: '20px' }}>
@@ -119,6 +190,51 @@ const SchedulingQueue: React.FC<SchedulingQueueProps> = ({ strategyId, brandName
         <div style={{ background: 'white', borderRadius: '12px', padding: '20px', border: '2px solid #E5E7EB' }}>
           <div style={{ fontSize: '13px', color: '#6B7280', fontWeight: '600' }}>This Week</div>
           <div style={{ fontSize: '28px', fontWeight: '800', color: '#374151' }}>{posts.filter(p => { const d = new Date(p.scheduled_time); const now = new Date(); const weekEnd = new Date(now); weekEnd.setDate(weekEnd.getDate() + 7); return d >= now && d <= weekEnd; }).length}</div>
+        </div>
+      </div>
+
+      {/* Background Services Status */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '12px', marginBottom: '24px' }}>
+        <div style={{ background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)', borderRadius: '12px', padding: '20px', color: 'white' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
+            <div style={{ fontSize: '14px', fontWeight: '700', opacity: 0.9 }}>⏰ Auto-Publish Scheduler</div>
+            <div style={{ fontSize: '10px', fontWeight: '600', background: 'rgba(255,255,255,0.2)', padding: '4px 8px', borderRadius: '12px' }}>
+              {schedulerStats.isRunning ? '✅ ACTIVE' : '⏸️ PAUSED'}
+            </div>
+          </div>
+          <div style={{ display: 'flex', gap: '16px', fontSize: '12px' }}>
+            <div>
+              <div style={{ opacity: 0.8 }}>Scheduled Jobs</div>
+              <div style={{ fontSize: '20px', fontWeight: '800' }}>{schedulerStats.pendingJobs}</div>
+            </div>
+            <div>
+              <div style={{ opacity: 0.8 }}>Running</div>
+              <div style={{ fontSize: '20px', fontWeight: '800' }}>{schedulerStats.runningJobs}</div>
+            </div>
+          </div>
+        </div>
+
+        <div style={{ background: 'linear-gradient(135deg, #f093fb 0%, #f5576c 100%)', borderRadius: '12px', padding: '20px', color: 'white' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
+            <div style={{ fontSize: '14px', fontWeight: '700', opacity: 0.9 }}>🔧 Background Job Queue</div>
+            <div style={{ fontSize: '10px', fontWeight: '600', background: 'rgba(255,255,255,0.2)', padding: '4px 8px', borderRadius: '12px' }}>
+              {jobQueueStats.processing} / 3 ACTIVE
+            </div>
+          </div>
+          <div style={{ display: 'flex', gap: '16px', fontSize: '12px' }}>
+            <div>
+              <div style={{ opacity: 0.8 }}>Queued</div>
+              <div style={{ fontSize: '20px', fontWeight: '800' }}>{jobQueueStats.queued}</div>
+            </div>
+            <div>
+              <div style={{ opacity: 0.8 }}>Processing</div>
+              <div style={{ fontSize: '20px', fontWeight: '800' }}>{jobQueueStats.running}</div>
+            </div>
+            <div>
+              <div style={{ opacity: 0.8 }}>Completed</div>
+              <div style={{ fontSize: '20px', fontWeight: '800' }}>{jobQueueStats.completed}</div>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -172,13 +288,34 @@ const SchedulingQueue: React.FC<SchedulingQueueProps> = ({ strategyId, brandName
                   </div>
                 )}
                 <div style={{ display: 'flex', gap: '6px' }}>
-                  {post.status === 'queued' && (
-                    <button onClick={() => updatePostStatus(post.id, 'scheduled')} style={{ background: '#6366F1', color: 'white', border: 'none', padding: '6px 12px', borderRadius: '6px', fontSize: '12px', fontWeight: '700', cursor: 'pointer' }}>Schedule</button>
+                  {(post.status === 'queued' || post.status === 'scheduled') && (
+                    <button
+                      onClick={() => handlePublishNow(post.id)}
+                      disabled={publishingPosts.has(post.id)}
+                      style={{
+                        background: publishingPosts.has(post.id) ? '#9CA3AF' : '#10B981',
+                        color: 'white',
+                        border: 'none',
+                        padding: '6px 12px',
+                        borderRadius: '6px',
+                        fontSize: '12px',
+                        fontWeight: '700',
+                        cursor: publishingPosts.has(post.id) ? 'not-allowed' : 'pointer',
+                        opacity: publishingPosts.has(post.id) ? 0.6 : 1
+                      }}
+                    >
+                      {publishingPosts.has(post.id) ? 'Publishing...' : '🚀 Publish Now'}
+                    </button>
                   )}
-                  {post.status === 'scheduled' && (
-                    <button onClick={() => updatePostStatus(post.id, 'published')} style={{ background: '#10B981', color: 'white', border: 'none', padding: '6px 12px', borderRadius: '6px', fontSize: '12px', fontWeight: '700', cursor: 'pointer' }}>Publish</button>
+                  {post.status === 'queued' && !publishingPosts.has(post.id) && (
+                    <button onClick={() => updatePostStatus(post.id, 'scheduled')} style={{ background: '#6366F1', color: 'white', border: 'none', padding: '6px 12px', borderRadius: '6px', fontSize: '12px', fontWeight: '700', cursor: 'pointer' }}>Confirm Schedule</button>
                   )}
-                  <button onClick={() => removePost(post.id)} style={{ background: '#FEE2E2', color: '#EF4444', border: 'none', padding: '6px 12px', borderRadius: '6px', fontSize: '12px', fontWeight: '700', cursor: 'pointer' }}>Remove</button>
+                  {post.status === 'published' && (
+                    <span style={{ padding: '6px 12px', borderRadius: '6px', fontSize: '12px', fontWeight: '700', background: '#D1FAE5', color: '#065F46' }}>✅ Published</span>
+                  )}
+                  {post.status !== 'published' && !publishingPosts.has(post.id) && (
+                    <button onClick={() => removePost(post.id)} style={{ background: '#FEE2E2', color: '#EF4444', border: 'none', padding: '6px 12px', borderRadius: '6px', fontSize: '12px', fontWeight: '700', cursor: 'pointer' }}>Remove</button>
+                  )}
                 </div>
               </div>
             ))
