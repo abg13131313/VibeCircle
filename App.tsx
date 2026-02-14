@@ -16,7 +16,7 @@ import { testConnection, supabase } from './src/config/supabase';
 import { BrandSelection } from './src/components/BrandSelection';
 import BrandDashboard from './src/components/BrandDashboard';
 import { CampaignDashboard } from './components/CampaignDashboard';
-import { db } from './src/services/database';
+import { authDb } from './src/services/authDatabase';
 import { scrapeWebsite, formatScrapedDataForAI } from './services/websiteScraperService';
 import DOMPurify from 'dompurify';
 import PhaseCheckpoint from './components/PhaseCheckpoint';
@@ -24,6 +24,8 @@ import CreateBrandModal from './components/CreateBrandModal';
 import PhaseNavigator from './components/PhaseNavigator';
 import BrandToneSelector from './components/BrandToneSelector';
 import { WebsiteScrapingResults } from './components/WebsiteScrapingResults';
+import { LandingPage } from './components/LandingPage';
+import { useAuth } from './src/hooks/useAuth';
 
 // New Marketing Command Center Components
 import ContentEditor from './components/ContentEditor';
@@ -112,6 +114,37 @@ function AppContent({ initialView }: AppContentProps) {
   const location = useLocation();
   const params = useParams<{ brandId?: string; campaignId?: string }>();
 
+  // ✅ AUTHENTICATION - Check if user is logged in
+  const { user, loading: authLoading } = useAuth();
+
+  // Show loading screen while checking authentication
+  if (authLoading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gray-50">
+        <div className="text-center">
+          <div className="w-16 h-16 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
+          <p className="text-gray-600 text-lg">Loading...</p>
+        </div>
+      </div>
+    );
+  }
+
+  // Show landing page if not authenticated
+  if (!user) {
+    return (
+      <LandingPage
+        onGetStarted={() => {
+          // After successful login, user state will update and this component will re-render
+          // showing the main app instead of the landing page
+          navigate('/brands');
+        }}
+      />
+    );
+  }
+
+  // ✅ User is authenticated - get user ID
+  const userId = user.id;
+
   // Derive initial view from URL path if not provided as prop
   const resolvedInitialView = initialView || viewFromPath(location.pathname) || 'brand_selection';
   const [view, setView] = useState<FlowStep>(resolvedInitialView);
@@ -119,12 +152,12 @@ function AppContent({ initialView }: AppContentProps) {
   const [agents, setAgents] = useState<AgentProgress[]>(INITIAL_AGENTS);
   const [currentPhase, setCurrentPhase] = useState<string>('');
   const [lastInputData, setLastInputData] = useState<any>(null); // Store input data for retry
-  
+
   // Brand management state
   const [selectedBrandId, setSelectedBrandId] = useState<string | null>(params.brandId || null);
   const [selectedBrandName, setSelectedBrandName] = useState<string>('');
   const [currentStrategyId, setCurrentStrategyId] = useState<string | null>(params.campaignId || null);
-  
+
   // Command Center state
   const [commandCenterTab, setCommandCenterTab] = useState<CommandCenterTab>('dashboard');
 
@@ -141,9 +174,6 @@ function AppContent({ initialView }: AppContentProps) {
   // Phase navigation & versioning state
   const [phaseVersions, setPhaseVersions] = useState<Record<string, number>>({});
   const [phaseHistory, setPhaseHistory] = useState<Record<string, any[]>>({});
-
-  // Temporary anonymous user ID (until auth is implemented)
-  const ANONYMOUS_USER_ID = '00000000-0000-0000-0000-000000000000';
   
   // Navigation helper that updates both view state and URL
   const navigateToView = useCallback((newView: FlowStep, updateUrl = true) => {
@@ -353,11 +383,11 @@ function AppContent({ initialView }: AppContentProps) {
       if (currentStrategyId) {
         const updatedState = stateRef.current;
         if (phase1Keys.includes(agentKey)) {
-          await db.strategies.update(currentStrategyId, { phase_1_outputs: { ...updatedState.phase_1_outputs, [agentKey]: res } });
+          await authDb.strategies.update(currentStrategyId, { phase_1_outputs: { ...updatedState.phase_1_outputs, [agentKey]: res } });
         } else if (phase2Keys.includes(agentKey)) {
-          await db.strategies.update(currentStrategyId, { phase_2_outputs: { ...updatedState.phase_2_outputs, [agentKey]: res } });
+          await authDb.strategies.update(currentStrategyId, { phase_2_outputs: { ...updatedState.phase_2_outputs, [agentKey]: res } });
         } else if (phase3Keys.includes(agentKey)) {
-          await db.strategies.update(currentStrategyId, { phase_3_outputs: { ...updatedState.phase_3_outputs, [agentKey]: res } });
+          await authDb.strategies.update(currentStrategyId, { phase_3_outputs: { ...updatedState.phase_3_outputs, [agentKey]: res } });
         }
       }
 
@@ -559,7 +589,7 @@ function AppContent({ initialView }: AppContentProps) {
       // Save strategy to Supabase with selected tone and execution layer
       if (currentStrategyId) {
         console.log('💾 Updating strategy with tone and execution layer...');
-        await db.strategies.update(currentStrategyId, {
+        await authDb.strategies.update(currentStrategyId, {
           selected_tone: updatedState.selected_tone,
           execution_layer: updatedState.execution_layer,
           brand_tone_options: updatedState.brand_tone_options
@@ -613,7 +643,7 @@ function AppContent({ initialView }: AppContentProps) {
           // Save partial results to DB (only if has data)
           if (currentStrategyId && Object.keys(state.phase_2_outputs).length > 0) {
             console.log('[TERMINAL] 💾 Saving Phase 2 partial results to DB...');
-            await db.strategies.update(currentStrategyId, { phase_2_outputs: { ...state.phase_2_outputs } });
+            await authDb.strategies.update(currentStrategyId, { phase_2_outputs: { ...state.phase_2_outputs } });
           } else if (currentStrategyId && Object.keys(state.phase_2_outputs).length === 0) {
             console.log('[TERMINAL] ⚠️ SKIPPED DB save: Phase 2 outputs are empty');
           }
@@ -669,7 +699,7 @@ function AppContent({ initialView }: AppContentProps) {
           // Save partial results to DB (only if has data)
           if (currentStrategyId && Object.keys(state.phase_3_outputs).length > 0) {
             console.log('[TERMINAL] 💾 Saving Phase 3 partial results to DB...');
-            await db.strategies.update(currentStrategyId, { phase_3_outputs: { ...state.phase_3_outputs } });
+            await authDb.strategies.update(currentStrategyId, { phase_3_outputs: { ...state.phase_3_outputs } });
           } else if (currentStrategyId && Object.keys(state.phase_3_outputs).length === 0) {
             console.log('[TERMINAL] ⚠️ SKIPPED DB save: Phase 3 outputs are empty');
           }
@@ -713,7 +743,7 @@ function AppContent({ initialView }: AppContentProps) {
       // Update strategy in Supabase with final plan
       if (currentStrategyId) {
         console.log('💾 Updating strategy with final plan...');
-        await db.strategies.update(currentStrategyId, {
+        await authDb.strategies.update(currentStrategyId, {
           final_plan: finalPlan
         });
         console.log('✅ Strategy updated with final plan');
@@ -756,7 +786,7 @@ function AppContent({ initialView }: AppContentProps) {
       // Save roadmap to Supabase and mark strategy as completed
       if (currentStrategyId && selectedBrandId) {
         console.log('💾 Saving 360° roadmap and marking strategy as completed...');
-        await db.strategies.update(currentStrategyId, {
+        await authDb.strategies.update(currentStrategyId, {
           content_360_roadmap: roadmap,
           status: 'completed',
           completed_at: new Date().toISOString()
@@ -837,7 +867,7 @@ function AppContent({ initialView }: AppContentProps) {
     console.log('[TERMINAL] 💾 Fetching latest strategy context from DB for:', strategyId);
     
     try {
-      const campaign = await db.strategies.getById(strategyId);
+      const campaign = await authDb.strategies.getById(strategyId);
       
       if (!campaign) {
         throw new Error(`Strategy not found in database: ${strategyId}`);
@@ -1040,7 +1070,7 @@ function AppContent({ initialView }: AppContentProps) {
         
         try {
           // Use upsert instead of create to handle duplicates gracefully
-          await db.content.upsert({
+          await authDb.content.upsert({
             brand_id: selectedBrandId,
             strategy_id: currentStrategyId,
             channel_id: channelId,
@@ -1256,7 +1286,7 @@ Please try again or contact support if the issue persists.`);
       console.log('📂 Loading existing campaign:', campaignId);
       
       // Load campaign from database
-      const campaign = await db.strategies.getById(campaignId);
+      const campaign = await authDb.strategies.getById(campaignId);
       
       if (!campaign) {
         console.error('❌ Campaign not found:', campaignId);
@@ -1438,7 +1468,7 @@ Please try again or contact support if the issue persists.`);
       // Check if campaign has generated content in Supabase
       let hasGeneratedContent = false;
       try {
-        const content = await db.content.getByStrategy(campaignId);
+        const content = await authDb.content.getByStrategy(campaignId);
         hasGeneratedContent = content && content.length > 0;
         console.log('📊 Has generated content in DB?', hasGeneratedContent, `(${content.length} items)`);
         
@@ -1531,7 +1561,7 @@ Please try again or contact support if the issue persists.`);
     };
     
     try {
-      const campaign = await db.strategies.getById(existingStrategyId);
+      const campaign = await authDb.strategies.getById(existingStrategyId);
       if (campaign) {
         existingPhaseOutputs = {
           phase_1_outputs: campaign.phase_1_outputs || {},
@@ -1563,7 +1593,7 @@ Please try again or contact support if the issue persists.`);
     try {
       // Update existing strategy status to in_progress
       console.log('[TERMINAL] 💾 Updating existing strategy status to in_progress...');
-      await db.strategies.update(existingStrategyId, {
+      await authDb.strategies.update(existingStrategyId, {
         status: 'in_progress'
       });
 
@@ -1610,7 +1640,7 @@ Please try again or contact support if the issue persists.`);
 
         const campaignName = input.campaign_name || input.product?.name || selectedBrandName || 'New Campaign';
 
-        const newStrategy = await db.strategies.create({
+        const newStrategy = await authDb.strategies.create({
           brand_id: selectedBrandId,
           strategy_name: campaignName,
           status: 'in_progress',
@@ -1672,7 +1702,7 @@ Please try again or contact support if the issue persists.`);
             // Save scraped data to database
             if (currentStrategyId) {
               try {
-                await db.websiteScraping.create({
+                await authDb.websiteScraping.create({
                   strategy_id: currentStrategyId,
                   brand_id: selectedBrandId || '',
                   url: scrapedData.url,
@@ -1723,7 +1753,7 @@ Please try again or contact support if the issue persists.`);
             // Save failed scraping attempt to database
             if (currentStrategyId) {
               try {
-                await db.websiteScraping.create({
+                await authDb.websiteScraping.create({
                   strategy_id: currentStrategyId,
                   brand_id: selectedBrandId || '',
                   url: input.product.url,
@@ -1824,7 +1854,7 @@ Please try again or contact support if the issue persists.`);
           // Save partial results to DB as each agent completes (only if has data)
           if (strategyIdRef && Object.keys(state.phase_1_outputs).length > 0) {
             console.log('[TERMINAL] 💾 Saving Phase 1 partial results to DB...');
-            await db.strategies.update(strategyIdRef, {
+            await authDb.strategies.update(strategyIdRef, {
               phase_1_outputs: { ...state.phase_1_outputs }
             });
             console.log(`💾 Partial Phase 1 save after ${id}`);
@@ -2102,7 +2132,7 @@ Please try again or contact support if the issue persists.`);
                 setIsBrandCreating(true);
                 try {
                   console.log('💾 Creating brand in Supabase:', brandData.brand_name);
-                  const newBrand = await db.brands.create({
+                  const newBrand = await authDb.brands.create({
                     brand_name: brandData.brand_name,
                     brand_slug: brandData.brand_name.toLowerCase().replace(/\s+/g, '-'),
                     industry: brandData.industry,

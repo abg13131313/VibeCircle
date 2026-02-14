@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { db } from '../src/services/database';
+import { authDb } from '../src/services/authDatabase';
 import type { Campaign, CampaignPhase } from '../types';
 import { colors, getStatusColor, getPhaseColor, withOpacity } from '../src/styles/colors';
 
@@ -29,7 +29,7 @@ export const CampaignDashboard: React.FC<CampaignDashboardProps> = ({
   const loadCampaigns = async () => {
     try {
       console.log('📊 Loading campaigns for brand:', brandId);
-      const data = await db.strategies.getAll(brandId) as any as Campaign[];
+      const data = await authDb.strategies.getAll(brandId) as any as Campaign[];
       console.log('✅ Loaded', data.length, 'campaigns');
       setCampaigns(data);
 
@@ -37,7 +37,7 @@ export const CampaignDashboard: React.FC<CampaignDashboardProps> = ({
       const phases: { [key: string]: CampaignPhase[] } = {};
       await Promise.all(
         data.map(async (campaign) => {
-          const campaignPhases = await db.phases.getAllByStrategy(campaign.id);
+          const campaignPhases = await authDb.phases.getAllByStrategy(campaign.id);
           phases[campaign.id] = campaignPhases;
         })
       );
