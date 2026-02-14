@@ -107,13 +107,18 @@ export function useAuth() {
     }
   };
 
-  const signUp = async (email: string, password: string) => {
+  const signUp = async (email: string, password: string, fullName?: string) => {
     try {
       setState(prev => ({ ...prev, loading: true, error: null }));
 
       const { data, error } = await supabase.auth.signUp({
         email,
-        password
+        password,
+        options: {
+          data: {
+            full_name: fullName
+          }
+        }
       });
 
       if (error) throw error;
@@ -127,11 +132,32 @@ export function useAuth() {
     }
   };
 
+  const resetPassword = async (email: string) => {
+    try {
+      setState(prev => ({ ...prev, loading: true, error: null }));
+
+      const { error } = await supabase.auth.resetPasswordForEmail(email, {
+        redirectTo: `${window.location.origin}/reset-password`
+      });
+
+      if (error) throw error;
+
+      console.log('✅ Password reset email sent to:', email);
+      setState(prev => ({ ...prev, loading: false }));
+      return { success: true };
+    } catch (error: any) {
+      console.error('❌ Password reset error:', error);
+      setState(prev => ({ ...prev, error: error.message, loading: false }));
+      return { success: false, error: error.message };
+    }
+  };
+
   return {
     ...state,
     signOut,
     signIn,
     signUp,
+    resetPassword,
     isAuthenticated: !!state.user
   };
 }

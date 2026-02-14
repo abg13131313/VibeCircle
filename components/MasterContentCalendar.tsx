@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { db } from '../src/services/database';
+import { authDb } from '../src/services/authDatabase';
 import { colors } from '../src/styles/colors';
 import { generateInstagramImageWithNanoBanana, downloadImageFromUrl } from '../services/nanoBananaService';
 
@@ -61,7 +61,7 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
       console.log('💾 Loading generated content from Supabase for strategy:', strategyId);
       
       try {
-        const content = await db.content.getByStrategy(strategyId);
+        const content = await authDb.content.getByStrategy(strategyId);
         console.log('✅ Loaded', content.length, 'content items from database');
         
         // NOTE: One-time cleanup logic removed - use SQL migration instead
@@ -221,7 +221,7 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
       console.log('[TERMINAL] 📌 Event:', eventId);
 
       // STEP 1: Fetch latest content from DB
-      const allContent = await db.content.getByStrategy(strategyId);
+      const allContent = await authDb.content.getByStrategy(strategyId);
       const contentRecord = allContent.find((item: any) => 
         item.channel_id === channelId && 
         item.event_id === eventId
@@ -286,7 +286,7 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
             image_generated_at: new Date().toISOString()
           };
 
-          await db.content.update(contentRecord.id, {
+          await authDb.content.update(contentRecord.id, {
             content: updatedContent
           });
 
@@ -428,7 +428,7 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
           // Get the database ID from loadedContent using the channel_id
           const contentRecord = loadedContent[selectedEvent.id];
           if (contentRecord && contentRecord.id) {
-            await db.content.update(contentRecord.id, {
+            await authDb.content.update(contentRecord.id, {
               content: updatedContent
             });
 
