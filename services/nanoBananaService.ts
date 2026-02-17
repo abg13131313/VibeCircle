@@ -157,7 +157,7 @@ export async function generateInstagramImageWithNanoBanana(
   log('[TERMINAL] 🎨 Image prompt received:', imagePrompt.substring(0, 150) + (imagePrompt.length > 150 ? '...' : ''));
   log('[TERMINAL] 📏 Prompt length:', imagePrompt.length, 'characters');
 
-  const apiKey = import.meta.env.VITE_GEMINI_API_KEY || process.env.API_KEY;
+  const apiKey = import.meta.env.VITE_GEMINI_API_KEY;
 
   if (!apiKey) {
     console.error('No API key found');
@@ -333,7 +333,7 @@ export async function generateInstagramImageWithNanoBanana(
     log('Falling back to Pollinations.ai...');
 
     // Fallback to Pollinations.ai
-    const apiKey2 = import.meta.env.VITE_GEMINI_API_KEY || process.env.API_KEY;
+    const apiKey2 = import.meta.env.VITE_GEMINI_API_KEY;
     if (apiKey2) {
       return await fallbackPollinationsGeneration(imagePrompt, brandName, apiKey2);
     }
