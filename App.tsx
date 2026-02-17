@@ -117,34 +117,6 @@ function AppContent({ initialView }: AppContentProps) {
   // ✅ AUTHENTICATION - Check if user is logged in
   const { user, loading: authLoading } = useAuth();
 
-  // Show loading screen while checking authentication
-  if (authLoading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50">
-        <div className="text-center">
-          <div className="w-16 h-16 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
-          <p className="text-gray-600 text-lg">Loading...</p>
-        </div>
-      </div>
-    );
-  }
-
-  // Show landing page if not authenticated
-  if (!user) {
-    return (
-      <LandingPage
-        onGetStarted={() => {
-          // After successful login, user state will update and this component will re-render
-          // showing the main app instead of the landing page
-          navigate('/brands');
-        }}
-      />
-    );
-  }
-
-  // ✅ User is authenticated - get user ID
-  const userId = user.id;
-
   // Derive initial view from URL path if not provided as prop
   const resolvedInitialView = initialView || viewFromPath(location.pathname) || 'brand_selection';
   const [view, setView] = useState<FlowStep>(resolvedInitialView);
@@ -1195,6 +1167,30 @@ Please try again or contact support if the issue persists.`);
       console.warn('This should not happen. Check for auto-triggered callbacks.');
     }
   }, [view, sharedState.content_360_roadmap]);
+
+  // ✅ Early returns AFTER all hooks (Rules of Hooks compliance)
+  // Show loading screen while checking authentication
+  if (authLoading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gray-50">
+        <div className="text-center">
+          <div className="w-16 h-16 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
+          <p className="text-gray-600 text-lg">Loading...</p>
+        </div>
+      </div>
+    );
+  }
+
+  // Show landing page if not authenticated
+  if (!user) {
+    return (
+      <LandingPage
+        onGetStarted={() => {
+          navigate('/brands');
+        }}
+      />
+    );
+  }
 
   const generateDailyContentIncremental = async () => {
     const totalDays = 7;
