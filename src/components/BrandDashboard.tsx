@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { supabase } from '../config/supabase';
+import { authDb } from '../services/authDatabase';
 
 interface Strategy {
   id: string;
@@ -34,20 +34,16 @@ export const BrandDashboard: React.FC<BrandDashboardProps> = ({
 
   const loadStrategies = async () => {
     setLoading(true);
-    
-    const { data, error } = await supabase
-      .from('strategies')
-      .select('*')
-      .eq('brand_id', brandId)
-      .order('created_at', { ascending: false });
 
-    if (error) {
+    try {
+      // Load strategies scoped to the authenticated user's brand
+      const data = await authDb.strategies.getAll(brandId);
+      setStrategies(data as Strategy[]);
+    } catch (error) {
       console.error('Failed to load strategies:', error);
-    } else {
-      setStrategies(data || []);
+    } finally {
+      setLoading(false);
     }
-    
-    setLoading(false);
   };
 
   const getStatusColor = (status: string) => {
