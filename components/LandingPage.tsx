@@ -65,14 +65,32 @@ export function LandingPage({ onGetStarted }: LandingPageProps) {
           setAuthError('Password must be at least 6 characters');
           return;
         }
-        await signUp(formData.email, formData.password, formData.fullName);
-        setAuthSuccess('Check your email to confirm your account!');
+        const result = await signUp(formData.email, formData.password, formData.fullName);
+        if (!result.success) {
+          setAuthError(result.error || 'Sign up failed. Please try again.');
+          return;
+        }
+        // When email confirmation is disabled in Supabase, the user is
+        // immediately confirmed and has a session — redirect directly to app.
+        // When confirmation is required, confirmed_at is null — show the email prompt.
+        if (result.user?.confirmed_at || result.user?.email_confirmed_at) {
+          if (onGetStarted) onGetStarted();
+        } else {
+          setAuthSuccess('Account created! Check your email to confirm your account.');
+        }
       } else if (authMode === 'signin') {
-        await signIn(formData.email, formData.password);
-        // On successful signin, close modal and redirect
+        const result = await signIn(formData.email, formData.password);
+        if (!result.success) {
+          setAuthError(result.error || 'Invalid email or password. Please try again.');
+          return;
+        }
         if (onGetStarted) onGetStarted();
       } else if (authMode === 'reset') {
-        await resetPassword(formData.email);
+        const result = await resetPassword(formData.email);
+        if (!result.success) {
+          setAuthError(result.error || 'Failed to send reset email. Please try again.');
+          return;
+        }
         setAuthSuccess('Password reset email sent! Check your inbox.');
       }
     } catch (err: any) {
