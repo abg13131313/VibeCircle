@@ -345,9 +345,65 @@ export const authContentService = {
   }
 };
 
+// Campaign phase operations (authenticated)
+export const authPhaseService = {
+  async getAllByStrategy(strategyId: string): Promise<CampaignPhase[]> {
+    const userId = await getAuthUserId();
+
+    // Verify user owns the parent brand through strategy
+    const { data: strategy } = await supabase
+      .from('strategies')
+      .select(`
+        id,
+        brands!inner (
+          owner_id
+        )
+      `)
+      .eq('id', strategyId)
+      .eq('brands.owner_id', userId)
+      .single();
+
+    if (!strategy) {
+      throw new Error('Strategy not found or unauthorized');
+    }
+
+    const { data, error } = await supabase
+      .from('campaign_phases')
+      .select('*')
+      .eq('strategy_id', strategyId)
+      .order('phase_number', { ascending: true });
+
+    if (error) throw error;
+    return (data || []) as CampaignPhase[];
+  },
+
+  async getById(phaseId: string): Promise<CampaignPhase | null> {
+    const userId = await getAuthUserId();
+
+    const { data, error } = await supabase
+      .from('campaign_phases')
+      .select(`
+        *,
+        strategies!inner (
+          id,
+          brands!inner (
+            owner_id
+          )
+        )
+      `)
+      .eq('id', phaseId)
+      .eq('strategies.brands.owner_id', userId)
+      .single();
+
+    if (error) throw error;
+    return data as CampaignPhase | null;
+  }
+};
+
 // Export authenticated database service
 export const authDb = {
   brands: authBrandService,
   strategies: authStrategyService,
-  content: authContentService
+  content: authContentService,
+  phases: authPhaseService
 };

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { supabase } from '../config/supabase';
+import { authDb } from '../services/authDatabase';
+import { useAuth } from '../hooks/useAuth';
 
 interface Brand {
   id: string;
@@ -27,6 +28,7 @@ export const BrandSelection: React.FC<BrandSelectionProps> = ({
 }) => {
   const [brands, setBrands] = useState<BrandWithStats[]>([]);
   const [loading, setLoading] = useState(true);
+  const { signOut, user } = useAuth();
 
   useEffect(() => {
     loadBrands();
@@ -34,38 +36,37 @@ export const BrandSelection: React.FC<BrandSelectionProps> = ({
 
   const loadBrands = async () => {
     setLoading(true);
-    
-    // Load all brands
-    const { data: brandsData, error: brandsError } = await supabase
-      .from('brands')
-      .select('*')
-      .order('created_at', { ascending: false });
 
-    if (brandsError) {
-      console.error('Failed to load brands:', brandsError);
+    try {
+      // Load only brands owned by the authenticated user
+      const brandsData = await authDb.brands.getAll();
+
+      // Load strategy counts for each brand (also scoped to user)
+      const brandsWithStats = await Promise.all(
+        brandsData.map(async (brand) => {
+          try {
+            const strategies = await authDb.strategies.getAll(brand.id);
+            return {
+              ...brand,
+              strategy_count: strategies.length,
+              latest_strategy: strategies[0]?.strategy_name
+            };
+          } catch {
+            return {
+              ...brand,
+              strategy_count: 0,
+              latest_strategy: undefined
+            };
+          }
+        })
+      );
+
+      setBrands(brandsWithStats);
+    } catch (error) {
+      console.error('Failed to load brands:', error);
+    } finally {
       setLoading(false);
-      return;
     }
-
-    // Load strategy counts for each brand
-    const brandsWithStats = await Promise.all(
-      (brandsData || []).map(async (brand) => {
-        const { data: strategies, error } = await supabase
-          .from('strategies')
-          .select('strategy_name, created_at')
-          .eq('brand_id', brand.id)
-          .order('created_at', { ascending: false });
-
-        return {
-          ...brand,
-          strategy_count: strategies?.length || 0,
-          latest_strategy: strategies?.[0]?.strategy_name
-        };
-      })
-    );
-
-    setBrands(brandsWithStats);
-    setLoading(false);
   };
 
   if (loading) {
@@ -107,6 +108,39 @@ export const BrandSelection: React.FC<BrandSelectionProps> = ({
       }}>
         {/* Header */}
         <div style={{
+          display: 'flex',
+          justifyContent: 'flex-end',
+          alignItems: 'center',
+          marginBottom: '20px',
+          gap: '12px'
+        }}>
+          {user?.email && (
+            <span style={{
+              color: 'rgba(255, 255, 255, 0.85)',
+              fontSize: '14px'
+            }}>
+              {user.email}
+            </span>
+          )}
+          <button
+            onClick={signOut}
+            style={{
+              padding: '8px 20px',
+              borderRadius: '8px',
+              border: '2px solid rgba(255, 255, 255, 0.5)',
+              background: 'rgba(255, 255, 255, 0.1)',
+              color: 'white',
+              cursor: 'pointer',
+              fontSize: '14px',
+              fontWeight: '600',
+              backdropFilter: 'blur(10px)',
+              transition: 'all 0.2s'
+            }}
+          >
+            Sign Out
+          </button>
+        </div>
+        <div style={{
           textAlign: 'center',
           marginBottom: '60px',
           color: 'white'
@@ -117,7 +151,7 @@ export const BrandSelection: React.FC<BrandSelectionProps> = ({
             marginBottom: '16px',
             textShadow: '0 4px 12px rgba(0,0,0,0.2)'
           }}>
-            🎯 MarketMind Pro
+            MarketMind Pro
           </h1>
           <p style={{
             fontSize: '20px',
