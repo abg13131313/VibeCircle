@@ -22,7 +22,7 @@ export async function generateRealAIImage(
   console.log('🎨 Generating image with Gemini...');
   console.log('📝 Prompt:', prompt.substring(0, 200) + '...');
   
-  const apiKey = import.meta.env.VITE_GEMINI_API_KEY || process.env.API_KEY;
+  const apiKey = import.meta.env.VITE_GEMINI_API_KEY;
   
   if (!apiKey) {
     throw new Error('Gemini API key not found');

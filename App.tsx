@@ -182,7 +182,7 @@ function AppContent({ initialView }: AppContentProps) {
     console.log('🎯 URL brandId:', params.brandId);
     console.log('🎯 URL campaignId:', params.campaignId);
     console.log('🎯 Supabase URL:', import.meta.env.VITE_SUPABASE_URL ? '✅ Set' : '❌ Missing');
-    console.log('🎯 Gemini Key:', process.env.API_KEY ? '✅ Set' : '❌ Missing');
+    console.log('🎯 Gemini Key:', '(server-side only)');
     console.log('🎯 =================================');
   }, []);
   

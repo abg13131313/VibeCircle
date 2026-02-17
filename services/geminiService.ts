@@ -368,12 +368,12 @@ export async function runAgent(agentId: AgentID | string, state: SharedState & {
   console.log('[TERMINAL] 🤖 ============================================');
   
   // Fresh instantiation to ensure latest API key if injected via dialogs
-  const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+  const ai = new GoogleGenAI({ apiKey: import.meta.env.VITE_GEMINI_API_KEY });
   const model = "gemini-2.0-flash";
   
   // Debug logging
-  console.log('[TERMINAL] 🔑 API Key present:', !!process.env.API_KEY);
-  console.log('[TERMINAL] 🔑 API Key length:', process.env.API_KEY?.length || 0);
+  console.log('[TERMINAL] 🔑 API Key present:', !!import.meta.env.VITE_GEMINI_API_KEY);
+  console.log('[TERMINAL] 🔑 API Key length:', import.meta.env.VITE_GEMINI_API_KEY?.length || 0);
   console.log('[TERMINAL] 🎯 Using model:', model);
   console.log('[TERMINAL] 📊 State keys:', Object.keys(state).join(', '));
   
@@ -634,7 +634,7 @@ Strategy: ${JSON.stringify(state.final_plan)}`,
 
 export async function compileFinalPlan(state: SharedState): Promise<any> {
   console.log('🤖 Calling compileFinalPlan');
-  const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+  const ai = new GoogleGenAI({ apiKey: import.meta.env.VITE_GEMINI_API_KEY });
   const model = "gemini-2.0-flash";
   const prompt = `Consolidate into 'strategic_marketing_plan' JSON: ${JSON.stringify({ p1: state.phase_1_outputs, p2: state.phase_2_outputs, p3: state.phase_3_outputs })}`;
   console.log('📝 Prompt length:', prompt.length);
@@ -877,7 +877,7 @@ export const generateInstagramContent = async (
   dayNumber?: number,
   strategyId?: string // NEW: Pass strategy ID for DB lookup
 ) => {
-  const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+  const ai = new GoogleGenAI({ apiKey: import.meta.env.VITE_GEMINI_API_KEY });
   const model = "gemini-2.0-flash";
   
   // ANTI-REPETITION: Load existing Instagram hooks from DB
@@ -1172,7 +1172,7 @@ Make it READY TO COPY-PASTE. No placeholders, no [INSERT HERE], actual complete 
 
 // LINKEDIN CONTENT GENERATOR
 export const generateLinkedInContent = async (strategy: any, selectedTone: any, suggestion: any) => {
-  const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+  const ai = new GoogleGenAI({ apiKey: import.meta.env.VITE_GEMINI_API_KEY });
   const model = "gemini-2.0-flash";
   
   // Use global voice block builder (consistent across all channels)
@@ -1248,7 +1248,7 @@ Make it insightful, authentic, and discussion-worthy. Ready to post.`;
 
 // TWITTER CONTENT GENERATOR
 export const generateTwitterContent = async (strategy: any, selectedTone: any, suggestion: any, contentType: 'tweet' | 'thread' = 'tweet') => {
-  const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+  const ai = new GoogleGenAI({ apiKey: import.meta.env.VITE_GEMINI_API_KEY });
   const model = "gemini-2.0-flash";
   
   // Use global voice block builder (consistent across all channels)
@@ -1341,7 +1341,7 @@ Make it sharp, quotable, and Twitter-native. Ready to post.`;
 
 // YOUTUBE CONTENT GENERATOR
 export const generateYouTubeContent = async (strategy: any, selectedTone: any, suggestion: any, videoType: 'long' | 'short' = 'long') => {
-  const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+  const ai = new GoogleGenAI({ apiKey: import.meta.env.VITE_GEMINI_API_KEY });
   const model = "gemini-2.0-flash";
   
   // Use global voice block builder (consistent across all channels)
@@ -1453,7 +1453,7 @@ Make it engaging, valuable, and optimized for YouTube algorithm.`;
 
 // BLOG POST GENERATOR
 export const generateBlogContent = async (strategy: any, selectedTone: any, suggestion: any) => {
-  const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+  const ai = new GoogleGenAI({ apiKey: import.meta.env.VITE_GEMINI_API_KEY });
   const model = "gemini-2.0-flash";
   
   // Use global voice block builder (consistent across all channels)
@@ -1543,7 +1543,7 @@ Make it comprehensive, SEO-optimized, and genuinely helpful.`;
 
 // EMAIL CONTENT GENERATOR
 export const generateEmailContent = async (strategy: any, selectedTone: any, suggestion: any, emailType: 'newsletter' | 'campaign' = 'newsletter') => {
-  const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+  const ai = new GoogleGenAI({ apiKey: import.meta.env.VITE_GEMINI_API_KEY });
   const model = "gemini-2.0-flash";
   
   // Use global voice block builder (consistent across all channels)

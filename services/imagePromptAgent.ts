@@ -31,7 +31,7 @@ export async function generateImagePromptFromContext(
 ): Promise<ImagePromptAnalysis> {
   console.log('🤖 Starting AI Image Prompt Agent...');
   
-  const apiKey = import.meta.env.VITE_GEMINI_API_KEY || process.env.API_KEY;
+  const apiKey = import.meta.env.VITE_GEMINI_API_KEY;
   
   if (!apiKey) {
     console.warn('⚠️ No Gemini API key - using fallback prompt generation');

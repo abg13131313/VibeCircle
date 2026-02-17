@@ -16,6 +16,8 @@ export default defineConfig(({ mode }) => {
         // Previous vulnerability: API keys were compiled into JavaScript bundle
         // 'process.env.API_KEY': JSON.stringify(env.GEMINI_API_KEY),  // REMOVED
         // 'process.env.GEMINI_API_KEY': JSON.stringify(env.GEMINI_API_KEY)  // REMOVED
+        // Define NODE_ENV so browser-side code using process.env.NODE_ENV works
+        'process.env.NODE_ENV': JSON.stringify(mode),
       },
       resolve: {
         alias: {
