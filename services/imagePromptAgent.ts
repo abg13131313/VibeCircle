@@ -32,12 +32,16 @@ export async function generateImagePromptFromContext(
   console.log('🤖 Starting AI Image Prompt Agent...');
   
   const apiKey = import.meta.env.VITE_GEMINI_API_KEY;
-  
+
   if (!apiKey) {
-    console.warn('⚠️ No Gemini API key - using fallback prompt generation');
+    console.warn('No Gemini API key - using fallback prompt generation');
     return generateFallbackPrompt(caption, visualConcept, brandName);
   }
-  
+
+  if (import.meta.env.MODE === 'production') {
+    console.warn('Image prompt generation should be routed through backend API in production.');
+  }
+
   try {
     const genAI = new GoogleGenAI({ apiKey });
     const model = "gemini-2.0-flash-exp";

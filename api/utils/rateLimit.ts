@@ -5,7 +5,8 @@
 
 import { createClient } from '@supabase/supabase-js';
 
-const supabaseUrl = process.env.VITE_SUPABASE_URL || '';
+// Server-side only: prefer non-VITE_ env vars (VITE_ vars are exposed to the browser bundle)
+const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '';
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || ''; // Server-side only!
 
 // Create admin client for quota checks (bypasses RLS)

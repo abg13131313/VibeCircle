@@ -23,11 +23,15 @@ export async function generateRealAIImage(
   console.log('📝 Prompt:', prompt.substring(0, 200) + '...');
   
   const apiKey = import.meta.env.VITE_GEMINI_API_KEY;
-  
+
   if (!apiKey) {
-    throw new Error('Gemini API key not found');
+    throw new Error('Gemini API key not found. Configure VITE_GEMINI_API_KEY for development or use backend API for production.');
   }
-  
+
+  if (import.meta.env.MODE === 'production') {
+    console.warn('Image generation should be routed through backend API in production.');
+  }
+
   try {
     const genAI = new GoogleGenAI({ apiKey });
     

@@ -160,17 +160,20 @@ export async function generateInstagramImageWithNanoBanana(
   const apiKey = import.meta.env.VITE_GEMINI_API_KEY;
 
   if (!apiKey) {
-    console.error('No API key found');
-    throw new Error('Gemini API key required');
+    throw new Error('Gemini API key required. Configure VITE_GEMINI_API_KEY for development or use backend API for production.');
+  }
+
+  if (import.meta.env.MODE === 'production') {
+    console.warn('Image generation should be routed through backend API in production.');
   }
 
   try {
     const genAI = new GoogleGenAI({ apiKey });
 
-    // NEW: Derive headline/subline from post content for on-image typography
+    // Derive headline/subline from post content for on-image typography
     let headline: string | undefined;
     let subline: string | undefined;
-    
+
     if (postContent) {
       const derived = deriveImageHeadline(postContent);
       headline = derived.headline;
@@ -332,10 +335,9 @@ export async function generateInstagramImageWithNanoBanana(
     console.error('Gemini image generation failed:', error?.message);
     log('Falling back to Pollinations.ai...');
 
-    // Fallback to Pollinations.ai
-    const apiKey2 = import.meta.env.VITE_GEMINI_API_KEY;
-    if (apiKey2) {
-      return await fallbackPollinationsGeneration(imagePrompt, brandName, apiKey2);
+    // Fallback to Pollinations.ai (reuse the already-obtained key)
+    if (apiKey) {
+      return await fallbackPollinationsGeneration(imagePrompt, brandName, apiKey);
     }
     throw error;
   }
