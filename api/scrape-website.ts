@@ -1,9 +1,17 @@
 /**
  * Secure Website Scraping API
  * Replaces public CORS proxies with own server-side scraping
+ *
+ * Security fixes:
+ * - SSRF protection: blocks private/internal IPs and localhost
+ * - CORS restricted to allowed origins (not wildcard)
+ * - Proper error status codes (not 200 for errors)
+ * - URL validation with protocol enforcement
+ * - Request timeout protection
  */
 
 import type { VercelRequest, VercelResponse } from '@vercel/node';
+import { URL } from 'url';
 
 export interface ScrapedData {
   success: boolean;
@@ -48,26 +56,71 @@ export interface ScrapedData {
 }
 
 /**
+ * Check if a hostname resolves to a private/internal IP range (SSRF protection)
+ */
+function isPrivateOrReservedHost(hostname: string): boolean {
+  const lower = hostname.toLowerCase();
+
+  // Block localhost variants
+  if (
+    lower === 'localhost' ||
+    lower === '127.0.0.1' ||
+    lower === '::1' ||
+    lower === '0.0.0.0' ||
+    lower.endsWith('.local')
+  ) {
+    return true;
+  }
+
+  // Block private IP ranges
+  const privateRanges = [
+    /^10\./,              // 10.0.0.0/8
+    /^172\.(1[6-9]|2\d|3[01])\./, // 172.16.0.0/12
+    /^192\.168\./,        // 192.168.0.0/16
+    /^169\.254\./,        // Link-local
+    /^fc[0-9a-f]{2}:/i,   // IPv6 unique local
+    /^fe80:/i,            // IPv6 link-local
+  ];
+
+  return privateRanges.some(range => range.test(lower));
+}
+
+/**
+ * Build CORS origin from environment or fall back to restrictive default.
+ */
+function getAllowedOrigin(req: VercelRequest): string {
+  const allowedOrigins = (process.env.ALLOWED_ORIGINS || '').split(',').map(o => o.trim()).filter(Boolean);
+  const requestOrigin = req.headers.origin || '';
+
+  if (allowedOrigins.length > 0 && allowedOrigins.includes(requestOrigin)) {
+    return requestOrigin;
+  }
+
+  if (process.env.NODE_ENV !== 'production' && requestOrigin.startsWith('http://localhost')) {
+    return requestOrigin;
+  }
+
+  return '';
+}
+
+/**
  * Parse HTML content (server-side)
  */
 function parseHTML(html: string): ScrapedData['content'] & ScrapedData['metadata'] & ScrapedData['structure'] {
-  // Use regex parsing since we don't have DOM on server
-  // Note: For production, use a proper HTML parser like 'cheerio' or 'jsdom'
-
   const extractMetaTag = (name: string): string | undefined => {
-    const regex = new RegExp(`<meta\\s+name=["']${name}["']\\s+content=["']([^"']+)["']`, 'i');
-    const match = html.match(regex);
-    return match?.[1];
+    const regex = new RegExp(`<meta\\s+(?:[^>]*?\\s)?name=["']${name}["']\\s+(?:[^>]*?\\s)?content=["']([^"']+)["']`, 'i');
+    const altRegex = new RegExp(`<meta\\s+(?:[^>]*?\\s)?content=["']([^"']+)["']\\s+(?:[^>]*?\\s)?name=["']${name}["']`, 'i');
+    return html.match(regex)?.[1] || html.match(altRegex)?.[1];
   };
 
   const extractOGTag = (property: string): string | undefined => {
-    const regex = new RegExp(`<meta\\s+property=["']og:${property}["']\\s+content=["']([^"']+)["']`, 'i');
-    const match = html.match(regex);
-    return match?.[1];
+    const regex = new RegExp(`<meta\\s+(?:[^>]*?\\s)?property=["']og:${property}["']\\s+(?:[^>]*?\\s)?content=["']([^"']+)["']`, 'i');
+    const altRegex = new RegExp(`<meta\\s+(?:[^>]*?\\s)?content=["']([^"']+)["']\\s+(?:[^>]*?\\s)?property=["']og:${property}["']`, 'i');
+    return html.match(regex)?.[1] || html.match(altRegex)?.[1];
   };
 
   const extractTitle = (): string | undefined => {
-    const match = html.match(/<title>([^<]+)<\/title>/i);
+    const match = html.match(/<title[^>]*>([^<]+)<\/title>/i);
     return match?.[1]?.trim();
   };
 
@@ -94,8 +147,8 @@ function parseHTML(html: string): ScrapedData['content'] & ScrapedData['metadata
     },
     paragraphs: extractHeadings('p').filter(p => p.length > 30 && p.length < 500).slice(0, 15),
     links: {
-      internal: [],
-      external: []
+      internal: [] as string[],
+      external: [] as string[]
     }
   };
 
@@ -117,13 +170,6 @@ function parseHTML(html: string): ScrapedData['content'] & ScrapedData['metadata
  * Extract intelligent insights from content
  */
 function extractInsights(parsed: any): ScrapedData['extracted_info'] {
-  const allText = [
-    ...(parsed.headings?.h1 || []),
-    ...(parsed.headings?.h2 || []),
-    ...(parsed.headings?.h3 || []),
-    ...(parsed.paragraphs || [])
-  ].join(' ').toLowerCase();
-
   const product_features: string[] = [];
   const featureKeywords = ['feature', 'capability', 'benefit', 'functionality', 'solution'];
 
@@ -177,10 +223,14 @@ export default async function handler(
   req: VercelRequest,
   res: VercelResponse
 ) {
-  // CORS
-  res.setHeader('Access-Control-Allow-Origin', '*');
+  // CORS - restricted
+  const origin = getAllowedOrigin(req);
+  if (origin) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+  }
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
 
   if (req.method === 'OPTIONS') {
     return res.status(200).end();
@@ -193,44 +243,62 @@ export default async function handler(
   try {
     const { url } = req.body;
 
-    if (!url) {
-      return res.status(400).json({ error: 'URL is required' });
+    if (!url || typeof url !== 'string') {
+      return res.status(400).json({ error: 'URL is required and must be a string' });
     }
 
-    // Validate URL
+    // Normalize URL
     let normalizedUrl = url.trim();
     if (!normalizedUrl.startsWith('http://') && !normalizedUrl.startsWith('https://')) {
       normalizedUrl = 'https://' + normalizedUrl;
     }
 
+    // Validate URL format
+    let parsedUrl: URL;
     try {
-      new URL(normalizedUrl); // Validate format
-    } catch (e) {
+      parsedUrl = new URL(normalizedUrl);
+    } catch (_) {
       return res.status(400).json({ error: 'Invalid URL format' });
     }
 
-    console.log('🌐 Scraping website:', normalizedUrl);
+    // Enforce HTTPS/HTTP only
+    if (!['http:', 'https:'].includes(parsedUrl.protocol)) {
+      return res.status(400).json({ error: 'Only HTTP and HTTPS URLs are allowed' });
+    }
+
+    // SSRF Protection: Block private/internal IPs
+    if (isPrivateOrReservedHost(parsedUrl.hostname)) {
+      return res.status(400).json({ error: 'Internal or private URLs are not allowed' });
+    }
+
+    console.log('Scraping website:', normalizedUrl);
 
     // Fetch HTML (server-side, no CORS issues)
     const fetchResponse = await fetch(normalizedUrl, {
       headers: {
-        'User-Agent': 'StrategicMarketingBot/1.0 (Scraper)',
+        'User-Agent': 'StrategicMarketingBot/1.0 (Content Analysis)',
         'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
       },
+      redirect: 'follow',
       signal: AbortSignal.timeout(15000) // 15 second timeout
     });
 
     if (!fetchResponse.ok) {
-      throw new Error(`HTTP ${fetchResponse.status}: ${fetchResponse.statusText}`);
+      // Return proper error status, not 200
+      return res.status(502).json({
+        error: `Failed to fetch website: HTTP ${fetchResponse.status} ${fetchResponse.statusText}`,
+        url: normalizedUrl
+      });
     }
 
     const html = await fetchResponse.text();
 
     if (!html || html.length < 100) {
-      throw new Error('Empty or invalid HTML content received');
+      return res.status(502).json({
+        error: 'Empty or invalid HTML content received from target website',
+        url: normalizedUrl
+      });
     }
-
-    console.log('✅ HTML fetched successfully');
 
     // Parse HTML
     const parsed = parseHTML(html);
@@ -266,38 +334,19 @@ export default async function handler(
       extracted_info: extracted
     };
 
-    console.log('✅ Website scraping completed successfully');
-
     return res.status(200).json(result);
 
   } catch (error: any) {
-    console.error('❌ Scraping error:', error);
+    console.error('Scraping error:', error.message);
 
-    return res.status(200).json({
+    // Return proper error status code
+    const statusCode = error.name === 'AbortError' ? 504 : 500;
+    return res.status(statusCode).json({
       success: false,
       url: req.body?.url || '',
-      metadata: {},
-      content: {
-        headings: { h1: [], h2: [], h3: [] },
-        paragraphs: [],
-        links: { internal: [], external: [] }
-      },
-      structure: {
-        hasNav: false,
-        hasFooter: false,
-        hasBlog: false,
-        hasProducts: false,
-        hasPricing: false,
-        hasAbout: false,
-        hasContact: false
-      },
-      extracted_info: {
-        product_features: [],
-        value_propositions: [],
-        target_audience_hints: [],
-        unique_selling_points: []
-      },
-      error: error.message || 'Scraping failed'
+      error: error.name === 'AbortError'
+        ? 'Request timed out while fetching the website'
+        : 'Failed to scrape website. Please check the URL and try again.'
     });
   }
 }

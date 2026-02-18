@@ -26,6 +26,7 @@ import BrandToneSelector from './components/BrandToneSelector';
 import { WebsiteScrapingResults } from './components/WebsiteScrapingResults';
 import { LandingPage } from './components/LandingPage';
 import { useAuth } from './src/hooks/useAuth';
+import { AGENT_KEY_MAP, PHASE_1_AGENT_IDS, PHASE_2_AGENT_IDS, PHASE_3_AGENT_IDS, logger } from './shared/constants';
 
 // New Marketing Command Center Components
 import ContentEditor from './components/ContentEditor';
@@ -1090,53 +1091,37 @@ Please try again or contact support if the issue persists.`);
     }
   };
 
-  // ─── Global Callback Listeners ────────────────────────────────────────────
-  useEffect(() => {
-    (window as any).onSelectTone = (toneId: string) => {
-      const options = stateRef.current.brand_tone_options?.brand_tone_options || stateRef.current.brand_tone_options;
-      const selected = Array.isArray(options) ? options.find((t: any) => t.tone_id === toneId || t.name === toneId) : null;
-      if (selected) {
-        selectToneAndGenerate(selected);
-      } else {
-        console.warn("Tone not found:", toneId, options);
-      }
-    };
-    (window as any).onCheckpointContinue = () => {
-      if (Object.keys(stateRef.current.phase_3_outputs).length > 0) proceedToCompilation();
-      else if (Object.keys(stateRef.current.phase_2_outputs).length > 0) proceedToTactics();
-      else if (Object.keys(stateRef.current.phase_1_outputs).length > 0) proceedToStrategy();
-    };
-    (window as any).onCheckpointAdjust = () => setView('input');
-    (window as any).onCheckpointRestart = () => window.location.reload();
-    (window as any).onApproveDownload = async () => {
-      console.log('✅ onApproveDownload triggered - proceeding to roadmap...');
-      
-      // Save strategy first if not already saved
-      if (!localStorage.getItem('marketmind_latest_strategy')) {
-        const strategyId = saveStrategyToLocal({
-          userInput: stateRef.current.user_input,
-          finalPlan: stateRef.current.final_plan,
-          executionLayer: stateRef.current.execution_layer,
-          selectedTone: stateRef.current.selected_tone
-        });
-        console.log('💾 Strategy saved with ID:', strategyId);
-      }
-      
-      await generate360Roadmap();
-    };
-    (window as any).onChangeTone = () => {
-      console.log('⚠️ onChangeTone triggered - user wants to change tone');
-      navigateToView('tone_selection');
-    };
+  // ─── Callback Handlers (replaces window.* globals to prevent XSS) ────────
+  const handleSelectTone = useCallback((toneId: string) => {
+    const options = stateRef.current.brand_tone_options?.brand_tone_options || stateRef.current.brand_tone_options;
+    const selected = Array.isArray(options) ? options.find((t: any) => t.tone_id === toneId || t.name === toneId) : null;
+    if (selected) {
+      selectToneAndGenerate(selected);
+    }
+  }, []);
 
-    return () => {
-      delete (window as any).onSelectTone;
-      delete (window as any).onCheckpointContinue;
-      delete (window as any).onCheckpointAdjust;
-      delete (window as any).onCheckpointRestart;
-      delete (window as any).onApproveDownload;
-      delete (window as any).onChangeTone;
-    };
+  const handleCheckpointContinue = useCallback(() => {
+    if (Object.keys(stateRef.current.phase_3_outputs).length > 0) proceedToCompilation();
+    else if (Object.keys(stateRef.current.phase_2_outputs).length > 0) proceedToTactics();
+    else if (Object.keys(stateRef.current.phase_1_outputs).length > 0) proceedToStrategy();
+  }, []);
+
+  const handleCheckpointAdjust = useCallback(() => setView('input'), []);
+
+  const handleApproveDownload = useCallback(async () => {
+    if (!localStorage.getItem('marketmind_latest_strategy')) {
+      saveStrategyToLocal({
+        userInput: stateRef.current.user_input,
+        finalPlan: stateRef.current.final_plan,
+        executionLayer: stateRef.current.execution_layer,
+        selectedTone: stateRef.current.selected_tone
+      });
+    }
+    await generate360Roadmap();
+  }, []);
+
+  const handleChangeTone = useCallback(() => {
+    navigateToView('tone_selection');
   }, []);
 
   // ─── Debug Effect ─────────────────────────────────────────────────────────
@@ -1311,82 +1296,30 @@ Please try again or contact support if the issue persists.`);
         }
       }
 
-      // Mark Phase 1 agents as completed
-      if (campaign.phase_1_outputs && Object.keys(campaign.phase_1_outputs).length > 0) {
-        const phase1AgentIds = [AgentID.MARKET_INTEL, AgentID.COMPETITOR_ANALYSIS, AgentID.AUDIENCE_DISCOVERY, AgentID.CHANNEL_INTEL, AgentID.TREND_DETECTION];
-        const agentKeyMap: Record<string, string> = {
-          [AgentID.MARKET_INTEL]: 'market_intel',
-          [AgentID.COMPETITOR_ANALYSIS]: 'competitor',
-          [AgentID.AUDIENCE_DISCOVERY]: 'audience',
-          [AgentID.CHANNEL_INTEL]: 'channel',
-          [AgentID.TREND_DETECTION]: 'trend',
-        };
+      // Mark phase agents as completed using shared constants
+      const phaseConfigs = [
+        { outputs: campaign.phase_1_outputs, agentIds: PHASE_1_AGENT_IDS, label: 'Phase 1' },
+        { outputs: campaign.phase_2_outputs, agentIds: PHASE_2_AGENT_IDS, label: 'Phase 2' },
+        { outputs: campaign.phase_3_outputs, agentIds: PHASE_3_AGENT_IDS, label: 'Phase 3' },
+      ];
 
-        phase1AgentIds.forEach(agentId => {
-          const key = agentKeyMap[agentId];
-          if (campaign.phase_1_outputs[key]) {
-            const idx = updatedAgents.findIndex(a => a.id === agentId);
-            if (idx !== -1) {
-              updatedAgents[idx] = {
-                ...updatedAgents[idx],
-                status: 'completed',
-                output: campaign.phase_1_outputs[key]
-              };
+      for (const { outputs, agentIds, label } of phaseConfigs) {
+        if (outputs && Object.keys(outputs).length > 0) {
+          agentIds.forEach(agentId => {
+            const key = AGENT_KEY_MAP[agentId];
+            if (outputs[key]) {
+              const idx = updatedAgents.findIndex(a => a.id === agentId);
+              if (idx !== -1) {
+                updatedAgents[idx] = {
+                  ...updatedAgents[idx],
+                  status: 'completed',
+                  output: outputs[key]
+                };
+              }
             }
-          }
-        });
-        console.log('✅ Phase 1 agents marked as completed');
-      }
-
-      // Mark Phase 2 agents as completed
-      if (campaign.phase_2_outputs && Object.keys(campaign.phase_2_outputs).length > 0) {
-        const phase2AgentIds = [AgentID.POSITIONING, AgentID.MESSAGING, AgentID.NARRATIVE, AgentID.CAMPAIGN];
-        const agentKeyMap: Record<string, string> = {
-          [AgentID.POSITIONING]: 'positioning',
-          [AgentID.MESSAGING]: 'messaging',
-          [AgentID.NARRATIVE]: 'narrative',
-          [AgentID.CAMPAIGN]: 'campaign',
-        };
-
-        phase2AgentIds.forEach(agentId => {
-          const key = agentKeyMap[agentId];
-          if (campaign.phase_2_outputs[key]) {
-            const idx = updatedAgents.findIndex(a => a.id === agentId);
-            if (idx !== -1) {
-              updatedAgents[idx] = {
-                ...updatedAgents[idx],
-                status: 'completed',
-                output: campaign.phase_2_outputs[key]
-              };
-            }
-          }
-        });
-        console.log('✅ Phase 2 agents marked as completed');
-      }
-
-      // Mark Phase 3 agents as completed
-      if (campaign.phase_3_outputs && Object.keys(campaign.phase_3_outputs).length > 0) {
-        const phase3AgentIds = [AgentID.CONTENT, AgentID.COMMUNITY, AgentID.PERFORMANCE];
-        const agentKeyMap: Record<string, string> = {
-          [AgentID.CONTENT]: 'content',
-          [AgentID.COMMUNITY]: 'community',
-          [AgentID.PERFORMANCE]: 'performance',
-        };
-
-        phase3AgentIds.forEach(agentId => {
-          const key = agentKeyMap[agentId];
-          if (campaign.phase_3_outputs[key]) {
-            const idx = updatedAgents.findIndex(a => a.id === agentId);
-            if (idx !== -1) {
-              updatedAgents[idx] = {
-                ...updatedAgents[idx],
-                status: 'completed',
-                output: campaign.phase_3_outputs[key]
-              };
-            }
-          }
-        });
-        console.log('✅ Phase 3 agents marked as completed');
+          });
+          logger.debug(`${label} agents marked as completed`);
+        }
       }
 
       // Mark final compilation as completed if final_plan exists
@@ -1789,49 +1722,30 @@ Please try again or contact support if the issue persists.`);
       updateAgent(AgentID.ORCHESTRATOR, { status: 'completed', output: snapshot });
       console.log('✅ Orchestrator completed with', scrapedData?.success ? 'enhanced website context' : 'manual input only');
 
-      const phase1Ids = [AgentID.MARKET_INTEL, AgentID.COMPETITOR_ANALYSIS, AgentID.AUDIENCE_DISCOVERY, AgentID.CHANNEL_INTEL, AgentID.TREND_DETECTION];
+      // Run Phase 1 agents sequentially to avoid rate limiting (429 errors)
+      logger.debug('Running Phase 1 agents sequentially...');
 
-      // Map agent IDs to readable output keys
-      const agentKeyMap: Record<string, string> = {
-        [AgentID.MARKET_INTEL]: 'market_intel',
-        [AgentID.COMPETITOR_ANALYSIS]: 'competitor',
-        [AgentID.AUDIENCE_DISCOVERY]: 'audience',
-        [AgentID.CHANNEL_INTEL]: 'channel',
-        [AgentID.TREND_DETECTION]: 'trend',
-      };
-
-      // Run agents SEQUENTIALLY to avoid rate limiting (429 errors)
-      // This ensures we never hit Gemini's rate limits by processing one agent at a time
-      console.log('🔄 Running Phase 1 agents sequentially to prevent rate limiting...');
-
-      for (const id of phase1Ids) {
-        console.log(`🚀 Starting Phase 1 agent: ${id}`);
+      for (const id of PHASE_1_AGENT_IDS) {
+        logger.debug(`Starting Phase 1 agent: ${id}`);
         updateAgent(id, { status: 'running' });
         try {
           const res = await runAgent(id, state);
-          const key = agentKeyMap[id] || id;
+          const key = AGENT_KEY_MAP[id] || id;
           state.phase_1_outputs[key] = res;
           setSharedState({ ...state });
           updateAgent(id, { status: 'completed', output: res });
-          console.log(`✅ ${id} completed`);
-          // Save partial results to DB as each agent completes (only if has data)
+          // Save partial results to DB as each agent completes
           if (strategyIdRef && Object.keys(state.phase_1_outputs).length > 0) {
-            console.log('[TERMINAL] 💾 Saving Phase 1 partial results to DB...');
             await authDb.strategies.update(strategyIdRef, {
               phase_1_outputs: { ...state.phase_1_outputs }
             });
-            console.log(`💾 Partial Phase 1 save after ${id}`);
-          } else if (strategyIdRef && Object.keys(state.phase_1_outputs).length === 0) {
-            console.log('[TERMINAL] ⚠️ SKIPPED DB save: Phase 1 outputs are empty');
           }
         } catch (e: any) {
-          console.error(`❌ ${id} failed:`, e);
+          console.error(`Agent ${id} failed:`, e.message);
           updateAgent(id, { status: 'error', error: e.message });
-          state.phase_1_outputs[agentKeyMap[id] || id] = null;
+          state.phase_1_outputs[AGENT_KEY_MAP[id] || id] = null;
         }
 
-        // Delay between agents to prevent 429 rate limiting (5 seconds)
-        // This ensures we never exceed Gemini API rate limits
         await sleep(5000);
       }
       setSharedState({ ...state });
@@ -2295,8 +2209,8 @@ Please try again or contact support if the issue persists.`);
               currentPhase === 'phase2' ? sharedState.phase_2_outputs :
               sharedState.phase_3_outputs
             }
-            onContinue={() => (window as any).onCheckpointContinue?.()}
-            onAdjust={() => (window as any).onCheckpointAdjust?.()}
+            onContinue={handleCheckpointContinue}
+            onAdjust={handleCheckpointAdjust}
             onRetryAgent={retryAgent}
             onRestartPhase={() => {
               const phaseId = currentPhase === 'phase1' ? 'phase1' : currentPhase === 'phase2' ? 'phase2' : 'phase3';

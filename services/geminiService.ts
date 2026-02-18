@@ -1,125 +1,38 @@
 
 import { GoogleGenAI, Type } from "@google/genai";
 import { AgentID, SharedState } from "../types";
+import { extractJSON, validateAgentResponse } from "../shared/jsonUtils";
+import { DEFAULT_GEMINI_MODEL, SEARCH_GROUNDED_AGENTS, logger } from "../shared/constants";
+
+/**
+ * Retrieve the Gemini API key.
+ * In production this MUST be routed through the backend API (see secureGeminiService.ts).
+ * The VITE_ prefixed key is accepted ONLY during local development.
+ */
+function getApiKey(): string {
+  const key = import.meta.env.VITE_GEMINI_API_KEY;
+  if (!key) {
+    throw new Error(
+      'GEMINI API key is not configured. ' +
+      'Set VITE_GEMINI_API_KEY in .env.local for development, ' +
+      'or use the secure backend API for production.'
+    );
+  }
+  if (import.meta.env.MODE === 'production') {
+    logger.warn(
+      'WARNING: Gemini API key is being used directly in the frontend in production. ' +
+      'This is a security risk. Migrate all AI calls to the backend API (/api/generate-agent).'
+    );
+  }
+  return key;
+}
 
 /**
  * Helper to sleep for exponential backoff
  */
 export const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
-/**
- * Extract and parse JSON from response with fallback handling
- */
-const extractJSON = (text: string): any => {
-  try {
-    // First, try direct parse
-    return JSON.parse(text);
-  } catch (e) {
-    console.log('⚠️ Direct JSON parse failed, attempting extraction...');
-
-    // Try to find JSON in code blocks (```json ... ```)
-    const codeBlockMatch = text.match(/```(?:json)?\s*\n?([\s\S]*?)\n?```/);
-    if (codeBlockMatch) {
-      try {
-        return JSON.parse(codeBlockMatch[1].trim());
-      } catch (e2) {
-        console.log('⚠️ Code block JSON parse failed, trying brace extraction...');
-      }
-    }
-
-    // Try to find JSON object between first { and last }
-    const firstBrace = text.indexOf('{');
-    const lastBrace = text.lastIndexOf('}');
-
-    if (firstBrace !== -1 && lastBrace !== -1 && lastBrace > firstBrace) {
-      const jsonStr = text.substring(firstBrace, lastBrace + 1);
-
-      try {
-        return JSON.parse(jsonStr);
-      } catch (e2) {
-        // Try to fix common JSON issues
-        const fixed = jsonStr
-          .replace(/,(\s*[}\]])/g, '$1')  // Remove trailing commas
-          .replace(/[\u0000-\u001F\u007F-\u009F]/g, '')  // Remove control characters
-          .replace(/\n/g, '\\n')  // Escape newlines
-          .replace(/\r/g, '\\r')  // Escape carriage returns
-          .replace(/\t/g, '\\t');  // Escape tabs
-
-        try {
-          return JSON.parse(fixed);
-        } catch (e3) {
-          console.error('❌ Failed to parse extracted JSON:', e3);
-          console.error('Extracted text:', jsonStr.substring(0, 500));
-        }
-      }
-    }
-
-    // Try to find JSON array between first [ and last ]
-    const firstBracket = text.indexOf('[');
-    const lastBracket = text.lastIndexOf(']');
-
-    if (firstBracket !== -1 && lastBracket !== -1 && lastBracket > firstBracket) {
-      const jsonStr = text.substring(firstBracket, lastBracket + 1);
-      try {
-        return JSON.parse(jsonStr);
-      } catch (e4) {
-        console.error('❌ Failed to parse array JSON');
-      }
-    }
-
-    // Last resort: try to convert markdown text response into a structured JSON object
-    // This handles cases where Google Search grounding causes the model to return prose
-    console.log('⚠️ Attempting to wrap plain text response as structured JSON...');
-    const lines = text.split('\n').filter(l => l.trim());
-    if (lines.length > 0) {
-      const sections: Record<string, string[]> = {};
-      let currentSection = 'summary';
-      sections[currentSection] = [];
-
-      for (const line of lines) {
-        const headerMatch = line.match(/^\*\*(.+?)\*\*:?\s*$/);
-        if (headerMatch) {
-          currentSection = headerMatch[1].toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
-          sections[currentSection] = [];
-        } else {
-          const bulletContent = line.replace(/^[\s*•\-]+/, '').trim();
-          if (bulletContent) {
-            sections[currentSection] = sections[currentSection] || [];
-            sections[currentSection].push(bulletContent);
-          }
-        }
-      }
-
-      // Only return if we actually extracted meaningful content
-      const totalItems = Object.values(sections).reduce((sum, arr) => sum + arr.length, 0);
-      if (totalItems > 0) {
-        return sections;
-      }
-    }
-
-    throw new Error('No valid JSON found in response');
-  }
-};
-
-/**
- * Validate agent response
- */
-const validateAgentResponse = (agentId: string, result: any): boolean => {
-  console.log(`🔍 Validating ${agentId} response...`);
-  
-  if (!result) {
-    console.error(`❌ ${agentId} returned null/undefined`);
-    return false;
-  }
-  
-  if (typeof result !== 'object') {
-    console.error(`❌ ${agentId} returned non-object:`, typeof result);
-    return false;
-  }
-  
-  console.log(`✅ ${agentId} response is valid object`);
-  return true;
-};
+// extractJSON and validateAgentResponse are imported from shared/jsonUtils.ts
 
 export const getSingleDayContentPrompt = (
   dayNumber: number,
@@ -367,15 +280,10 @@ export async function runAgent(agentId: AgentID | string, state: SharedState & {
   console.log('[TERMINAL] 🤖 AGENT CALL:', agentId);
   console.log('[TERMINAL] 🤖 ============================================');
   
-  // Fresh instantiation to ensure latest API key if injected via dialogs
-  const ai = new GoogleGenAI({ apiKey: import.meta.env.VITE_GEMINI_API_KEY });
-  const model = "gemini-2.0-flash";
-  
-  // Debug logging
-  console.log('[TERMINAL] 🔑 API Key present:', !!import.meta.env.VITE_GEMINI_API_KEY);
-  console.log('[TERMINAL] 🔑 API Key length:', import.meta.env.VITE_GEMINI_API_KEY?.length || 0);
-  console.log('[TERMINAL] 🎯 Using model:', model);
-  console.log('[TERMINAL] 📊 State keys:', Object.keys(state).join(', '));
+  const ai = new GoogleGenAI({ apiKey: getApiKey() });
+  const model = DEFAULT_GEMINI_MODEL;
+
+  logger.debug('[TERMINAL] 🎯 Using model:', model);
   
   const systemInstructions: Record<string, string> = {
     [AgentID.ORCHESTRATOR]: `You are the Orchestrator Agent.
@@ -505,7 +413,7 @@ Strategy: ${JSON.stringify(state.final_plan)}`,
     [AgentID.UI_RENDERER]: `Render this JSON: ${extraContext}`
   };
 
-  const needsSearch = [AgentID.MARKET_INTEL, AgentID.COMPETITOR_ANALYSIS, AgentID.AUDIENCE_DISCOVERY, AgentID.TREND_DETECTION].includes(agentId as AgentID);
+  const needsSearch = SEARCH_GROUNDED_AGENTS.has(agentId as AgentID);
 
   if (agentId === 'CONTENT_360_ROADMAP') {
     const { systemInstruction, prompt } = get360RoadmapPrompt(state.final_plan, state.selected_tone);
@@ -634,8 +542,8 @@ Strategy: ${JSON.stringify(state.final_plan)}`,
 
 export async function compileFinalPlan(state: SharedState): Promise<any> {
   console.log('🤖 Calling compileFinalPlan');
-  const ai = new GoogleGenAI({ apiKey: import.meta.env.VITE_GEMINI_API_KEY });
-  const model = "gemini-2.0-flash";
+  const ai = new GoogleGenAI({ apiKey: getApiKey() });
+  const model = DEFAULT_GEMINI_MODEL;
   const prompt = `Consolidate into 'strategic_marketing_plan' JSON: ${JSON.stringify({ p1: state.phase_1_outputs, p2: state.phase_2_outputs, p3: state.phase_3_outputs })}`;
   console.log('📝 Prompt length:', prompt.length);
   
@@ -877,8 +785,8 @@ export const generateInstagramContent = async (
   dayNumber?: number,
   strategyId?: string // NEW: Pass strategy ID for DB lookup
 ) => {
-  const ai = new GoogleGenAI({ apiKey: import.meta.env.VITE_GEMINI_API_KEY });
-  const model = "gemini-2.0-flash";
+  const ai = new GoogleGenAI({ apiKey: getApiKey() });
+  const model = DEFAULT_GEMINI_MODEL;
   
   // ANTI-REPETITION: Load existing Instagram hooks from DB
   let usedHooks: string[] = [];
@@ -1172,8 +1080,8 @@ Make it READY TO COPY-PASTE. No placeholders, no [INSERT HERE], actual complete 
 
 // LINKEDIN CONTENT GENERATOR
 export const generateLinkedInContent = async (strategy: any, selectedTone: any, suggestion: any) => {
-  const ai = new GoogleGenAI({ apiKey: import.meta.env.VITE_GEMINI_API_KEY });
-  const model = "gemini-2.0-flash";
+  const ai = new GoogleGenAI({ apiKey: getApiKey() });
+  const model = DEFAULT_GEMINI_MODEL;
   
   // Use global voice block builder (consistent across all channels)
   const voiceBlock = buildVoiceBlock(selectedTone);
@@ -1248,8 +1156,8 @@ Make it insightful, authentic, and discussion-worthy. Ready to post.`;
 
 // TWITTER CONTENT GENERATOR
 export const generateTwitterContent = async (strategy: any, selectedTone: any, suggestion: any, contentType: 'tweet' | 'thread' = 'tweet') => {
-  const ai = new GoogleGenAI({ apiKey: import.meta.env.VITE_GEMINI_API_KEY });
-  const model = "gemini-2.0-flash";
+  const ai = new GoogleGenAI({ apiKey: getApiKey() });
+  const model = DEFAULT_GEMINI_MODEL;
   
   // Use global voice block builder (consistent across all channels)
   const voiceBlock = buildVoiceBlock(selectedTone);
@@ -1341,8 +1249,8 @@ Make it sharp, quotable, and Twitter-native. Ready to post.`;
 
 // YOUTUBE CONTENT GENERATOR
 export const generateYouTubeContent = async (strategy: any, selectedTone: any, suggestion: any, videoType: 'long' | 'short' = 'long') => {
-  const ai = new GoogleGenAI({ apiKey: import.meta.env.VITE_GEMINI_API_KEY });
-  const model = "gemini-2.0-flash";
+  const ai = new GoogleGenAI({ apiKey: getApiKey() });
+  const model = DEFAULT_GEMINI_MODEL;
   
   // Use global voice block builder (consistent across all channels)
   const voiceBlock = buildVoiceBlock(selectedTone);
@@ -1453,8 +1361,8 @@ Make it engaging, valuable, and optimized for YouTube algorithm.`;
 
 // BLOG POST GENERATOR
 export const generateBlogContent = async (strategy: any, selectedTone: any, suggestion: any) => {
-  const ai = new GoogleGenAI({ apiKey: import.meta.env.VITE_GEMINI_API_KEY });
-  const model = "gemini-2.0-flash";
+  const ai = new GoogleGenAI({ apiKey: getApiKey() });
+  const model = DEFAULT_GEMINI_MODEL;
   
   // Use global voice block builder (consistent across all channels)
   const voiceBlock = buildVoiceBlock(selectedTone);
@@ -1543,8 +1451,8 @@ Make it comprehensive, SEO-optimized, and genuinely helpful.`;
 
 // EMAIL CONTENT GENERATOR
 export const generateEmailContent = async (strategy: any, selectedTone: any, suggestion: any, emailType: 'newsletter' | 'campaign' = 'newsletter') => {
-  const ai = new GoogleGenAI({ apiKey: import.meta.env.VITE_GEMINI_API_KEY });
-  const model = "gemini-2.0-flash";
+  const ai = new GoogleGenAI({ apiKey: getApiKey() });
+  const model = DEFAULT_GEMINI_MODEL;
   
   // Use global voice block builder (consistent across all channels)
   const voiceBlock = buildVoiceBlock(selectedTone);

@@ -1,6 +1,12 @@
 /**
  * OAuth Token Refresh API
- * Week 4: Handle token refresh for social platforms
+ * Handles token refresh for social platforms
+ *
+ * Security fixes:
+ * - Added CORS origin restriction
+ * - Fixed env var naming (removed VITE_ prefix for server-side secrets)
+ * - Stopped leaking internal error details to client
+ * - Added platform whitelist validation
  */
 
 import type { VercelRequest, VercelResponse } from '@vercel/node';
@@ -10,16 +16,42 @@ interface RefreshRequest {
   refresh_token: string;
 }
 
-export default async function handler(req: VercelRequest, res: VercelResponse) {
-  if (req.method !== 'POST') {
-    return res.status(405).json({ error: 'Method not allowed' });
+const SUPPORTED_PLATFORMS = new Set(['instagram', 'facebook', 'linkedin', 'twitter', 'youtube']);
+
+function getAllowedOrigin(req: VercelRequest): string {
+  const allowedOrigins = (process.env.ALLOWED_ORIGINS || '').split(',').map(o => o.trim()).filter(Boolean);
+  const requestOrigin = req.headers.origin || '';
+
+  if (allowedOrigins.length > 0 && allowedOrigins.includes(requestOrigin)) {
+    return requestOrigin;
   }
+  if (process.env.NODE_ENV !== 'production' && requestOrigin.startsWith('http://localhost')) {
+    return requestOrigin;
+  }
+  return '';
+}
+
+export default async function handler(req: VercelRequest, res: VercelResponse) {
+  const origin = getAllowedOrigin(req);
+  if (origin) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+  }
+  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+
+  if (req.method === 'OPTIONS') return res.status(200).end();
+  if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
   try {
     const { platform, refresh_token }: RefreshRequest = req.body;
 
     if (!platform || !refresh_token) {
       return res.status(400).json({ error: 'Platform and refresh_token are required' });
+    }
+
+    if (!SUPPORTED_PLATFORMS.has(platform)) {
+      return res.status(400).json({ error: 'Unsupported platform' });
     }
 
     let tokenData;
@@ -39,15 +71,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         tokenData = await refreshGoogleToken(refresh_token);
         break;
       default:
-        return res.status(400).json({ error: `Unsupported platform: ${platform}` });
+        return res.status(400).json({ error: 'Unsupported platform' });
     }
 
     return res.status(200).json(tokenData);
   } catch (error: any) {
-    console.error('❌ Token refresh error:', error);
+    console.error('Token refresh error:', error.message);
     return res.status(500).json({
-      error: 'Token refresh failed',
-      message: error.message,
+      error: 'Token refresh failed. Please try again.',
     });
   }
 }
@@ -55,8 +86,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 async function refreshFacebookToken(refreshToken: string) {
   const params = new URLSearchParams({
     grant_type: 'fb_exchange_token',
-    client_id: process.env.VITE_FACEBOOK_APP_ID || '',
-    client_secret: process.env.VITE_FACEBOOK_APP_SECRET || '',
+    client_id: process.env.FACEBOOK_APP_ID || process.env.VITE_FACEBOOK_APP_ID || '',
+    client_secret: process.env.FACEBOOK_APP_SECRET || '',
     fb_exchange_token: refreshToken,
   });
 
@@ -75,8 +106,8 @@ async function refreshLinkedInToken(refreshToken: string) {
   const params = new URLSearchParams({
     grant_type: 'refresh_token',
     refresh_token: refreshToken,
-    client_id: process.env.VITE_LINKEDIN_CLIENT_ID || '',
-    client_secret: process.env.VITE_LINKEDIN_CLIENT_SECRET || '',
+    client_id: process.env.LINKEDIN_CLIENT_ID || process.env.VITE_LINKEDIN_CLIENT_ID || '',
+    client_secret: process.env.LINKEDIN_CLIENT_SECRET || '',
   });
 
   const response = await fetch('https://www.linkedin.com/oauth/v2/accessToken', {
@@ -93,8 +124,8 @@ async function refreshLinkedInToken(refreshToken: string) {
 }
 
 async function refreshTwitterToken(refreshToken: string) {
-  const clientId = process.env.VITE_TWITTER_CLIENT_ID || '';
-  const clientSecret = process.env.VITE_TWITTER_CLIENT_SECRET || '';
+  const clientId = process.env.TWITTER_CLIENT_ID || process.env.VITE_TWITTER_CLIENT_ID || '';
+  const clientSecret = process.env.TWITTER_CLIENT_SECRET || '';
   const credentials = Buffer.from(`${clientId}:${clientSecret}`).toString('base64');
 
   const params = new URLSearchParams({
@@ -122,8 +153,8 @@ async function refreshTwitterToken(refreshToken: string) {
 async function refreshGoogleToken(refreshToken: string) {
   const params = new URLSearchParams({
     refresh_token: refreshToken,
-    client_id: process.env.VITE_GOOGLE_CLIENT_ID || '',
-    client_secret: process.env.VITE_GOOGLE_CLIENT_SECRET || '',
+    client_id: process.env.GOOGLE_CLIENT_ID || process.env.VITE_GOOGLE_CLIENT_ID || '',
+    client_secret: process.env.GOOGLE_CLIENT_SECRET || '',
     grant_type: 'refresh_token',
   });
 
