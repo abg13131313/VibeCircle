@@ -110,44 +110,31 @@ interface AppContentProps {
 }
 
 function AppContent({ initialView }: AppContentProps) {
+  // ─── Router & Auth ────────────────────────────────────────────────────────
   const navigate = useNavigate();
   const location = useLocation();
   const params = useParams<{ brandId?: string; campaignId?: string }>();
-
-  // ✅ AUTHENTICATION - Check if user is logged in
   const { user, loading: authLoading } = useAuth();
 
-  // Derive initial view from URL path if not provided as prop
+  // ─── State ───────────────────────────────────────────────────────────────
   const resolvedInitialView = initialView || viewFromPath(location.pathname) || 'brand_selection';
   const [view, setView] = useState<FlowStep>(resolvedInitialView);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [agents, setAgents] = useState<AgentProgress[]>(INITIAL_AGENTS);
   const [currentPhase, setCurrentPhase] = useState<string>('');
-  const [lastInputData, setLastInputData] = useState<any>(null); // Store input data for retry
-
-  // Brand management state
+  const [lastInputData, setLastInputData] = useState<any>(null);
   const [selectedBrandId, setSelectedBrandId] = useState<string | null>(params.brandId || null);
   const [selectedBrandName, setSelectedBrandName] = useState<string>('');
   const [currentStrategyId, setCurrentStrategyId] = useState<string | null>(params.campaignId || null);
-
-  // Command Center state
   const [commandCenterTab, setCommandCenterTab] = useState<CommandCenterTab>('dashboard');
-
-  // Brand creation modal state
   const [showBrandModal, setShowBrandModal] = useState(false);
   const [isBrandCreating, setIsBrandCreating] = useState(false);
-
-  // Website scraping modal state
   const [showScrapingModal, setShowScrapingModal] = useState(false);
-
-  // Intake form viewing modal state
   const [showIntakeFormModal, setShowIntakeFormModal] = useState(false);
-
-  // Phase navigation & versioning state
   const [phaseVersions, setPhaseVersions] = useState<Record<string, number>>({});
   const [phaseHistory, setPhaseHistory] = useState<Record<string, any[]>>({});
   
-  // Navigation helper that updates both view state and URL
+  // ─── Stable Callbacks ────────────────────────────────────────────────────
   const navigateToView = useCallback((newView: FlowStep, updateUrl = true) => {
     console.log('🧭 Navigating to:', newView);
     setView(newView);
@@ -174,6 +161,7 @@ function AppContent({ initialView }: AppContentProps) {
     }
   }, [navigate, selectedBrandId, currentStrategyId]);
   
+  // ─── Effects ─────────────────────────────────────────────────────────────
   // Log app startup
   useEffect(() => {
     console.log('🎯 =================================');
@@ -186,10 +174,9 @@ function AppContent({ initialView }: AppContentProps) {
     console.log('🎯 =================================');
   }, []);
   
-  // Guard ref to prevent re-loading campaign when orchestration is already running
+  // ─── Refs ────────────────────────────────────────────────────────────────
   const orchestrationRunningRef = useRef(false);
   const campaignLoadedRef = useRef<string | null>(null);
-  // Pending resume data - set by loadExistingCampaign, consumed by effect
   const pendingResumeRef = useRef<{ input: UserInput; strategyId: string } | null>(null);
 
   // Load campaign from URL params on mount
@@ -284,6 +271,9 @@ function AppContent({ initialView }: AppContentProps) {
     
     checkConnection();
   }, []);
+
+  // ─── Shared Strategy State & Ref ─────────────────────────────────────────
+  // Declared here (after other hooks) to preserve hook call order.
   const [sharedState, setSharedState] = useState<SharedState>({
     user_input: null,
     product_snapshot: null,
@@ -293,7 +283,8 @@ function AppContent({ initialView }: AppContentProps) {
     final_plan: null
   });
 
-  // Use a ref for the latest sharedState to avoid re-binding window functions constantly
+  // Ref mirrors sharedState so async callbacks always read the latest value
+  // without needing to be re-created when state changes.
   const stateRef = useRef(sharedState);
   useEffect(() => {
     stateRef.current = sharedState;
@@ -303,7 +294,6 @@ function AppContent({ initialView }: AppContentProps) {
     setAgents(prev => prev.map(a => a.id === id ? { ...a, ...updates } : a));
   }, []);
 
-  // Retry a single failed agent by key (e.g., 'market_intel', 'positioning')
   const retryAgent = useCallback(async (agentKey: string) => {
     const keyToIdMap: Record<string, string> = {
       market_intel: AgentID.MARKET_INTEL,
@@ -370,7 +360,7 @@ function AppContent({ initialView }: AppContentProps) {
     }
   }, [updateAgent, currentStrategyId]);
 
-  // Compute completed phases based on sharedState
+  // ─── Phase Helpers ────────────────────────────────────────────────────────
   const getCompletedPhases = (): Set<string> => {
     const completed = new Set<string>();
     if (sharedState.product_snapshot) completed.add('phase0');
@@ -382,7 +372,6 @@ function AppContent({ initialView }: AppContentProps) {
     return completed;
   };
 
-  // Get current phase identifier from currentPhase state
   const getCurrentPhaseId = (): string => {
     if (view === 'input') return 'phase0';
     if (view === 'tone_selection') return 'phase5';
@@ -395,7 +384,6 @@ function AppContent({ initialView }: AppContentProps) {
     return 'phase0';
   };
 
-  // Navigate to a specific phase checkpoint
   const navigateToPhase = (phaseId: string) => {
     console.log(`🧭 Navigating to phase: ${phaseId}`);
     switch (phaseId) {
@@ -432,7 +420,6 @@ function AppContent({ initialView }: AppContentProps) {
     }
   };
 
-  // Restart a specific phase - saves current data as version and re-runs
   const handlePhaseRestart = (phaseId: string) => {
     console.log(`🔄 Restarting phase: ${phaseId}`);
     const inputData = lastInputData || sharedState.user_input;
@@ -494,9 +481,9 @@ function AppContent({ initialView }: AppContentProps) {
     }
   };
 
-  // Whether to show the phase navigator bar
   const showPhaseNavigator = view !== 'brand_selection' && view !== 'brand_dashboard' && sharedState.user_input !== null;
 
+  // ─── UI Rendering ─────────────────────────────────────────────────────────
   const triggerUIRender = async (data: any, contextDescription: string): Promise<boolean> => {
     const maxAttempts = 3;
     let attempt = 0;
@@ -529,6 +516,7 @@ function AppContent({ initialView }: AppContentProps) {
     return false;
   };
 
+  // ─── Phase Progression ────────────────────────────────────────────────────
   const selectToneAndGenerate = async (tone: any) => {
     navigateToView('execution_generation');
     const nextState = { ...stateRef.current, selected_tone: tone };
@@ -588,6 +576,7 @@ function AppContent({ initialView }: AppContentProps) {
     }
   };
 
+  // ─── Phase Pipeline Functions ─────────────────────────────────────────────
   const proceedToStrategy = async () => {
     navigateToView('processing');
     const state = { ...stateRef.current };
@@ -740,7 +729,7 @@ function AppContent({ initialView }: AppContentProps) {
     }
   };
 
-  // Generate 360° Content Roadmap
+  // ─── 360° Roadmap & Content Generation ───────────────────────────────────
   const generate360Roadmap = async () => {
     try {
       console.log('🎯 Generating 360° content strategy roadmap...');
@@ -784,7 +773,6 @@ function AppContent({ initialView }: AppContentProps) {
     }
   };
 
-  // Pre-create calendar placeholder entries in Supabase
   const preCreateCalendarPlaceholders = async (strategyId: string, brandId: string, roadmap: any): Promise<number> => {
     try {
       const placeholders: any[] = [];
@@ -834,7 +822,6 @@ function AppContent({ initialView }: AppContentProps) {
     }
   };
 
-  // Helper function: Fetch latest strategy context from database (source of truth)
   const fetchStrategyContext = async (strategyId: string) => {
     console.log('[TERMINAL] 💾 Fetching latest strategy context from DB for:', strategyId);
     
@@ -899,7 +886,6 @@ function AppContent({ initialView }: AppContentProps) {
     }
   };
 
-  // Generate content for a specific channel
   const generateChannelContent = async (channelId: string, channelType: string, channelData: any) => {
     console.log('[TERMINAL] 🚀 Starting content generation for:', channelType);
     console.log('[TERMINAL] Channel ID:', channelId);
@@ -1104,7 +1090,7 @@ Please try again or contact support if the issue persists.`);
     }
   };
 
-  // Setup Global Callback Listeners once
+  // ─── Global Callback Listeners ────────────────────────────────────────────
   useEffect(() => {
     (window as any).onSelectTone = (toneId: string) => {
       const options = stateRef.current.brand_tone_options?.brand_tone_options || stateRef.current.brand_tone_options;
@@ -1153,7 +1139,7 @@ Please try again or contact support if the issue persists.`);
     };
   }, []);
 
-  // Debug: Track view and roadmap state changes
+  // ─── Debug Effect ─────────────────────────────────────────────────────────
   useEffect(() => {
     console.log('📍 Current view:', view);
     console.log('📊 Has roadmap:', !!sharedState.content_360_roadmap);
@@ -1168,29 +1154,9 @@ Please try again or contact support if the issue persists.`);
     }
   }, [view, sharedState.content_360_roadmap]);
 
-  // ✅ Early returns AFTER all hooks (Rules of Hooks compliance)
-  // Show loading screen while checking authentication
-  if (authLoading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50">
-        <div className="text-center">
-          <div className="w-16 h-16 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
-          <p className="text-gray-600 text-lg">Loading...</p>
-        </div>
-      </div>
-    );
-  }
-
-  // Show landing page if not authenticated
-  if (!user) {
-    return (
-      <LandingPage
-        onGetStarted={() => {
-          navigate('/brands');
-        }}
-      />
-    );
-  }
+  // ─── Content Generation Functions ────────────────────────────────────────
+  // Declared after all hooks/effects but before early returns so that
+  // useEffect callbacks can safely reference them on every render.
 
   const generateDailyContentIncremental = async () => {
     const totalDays = 7;
@@ -1277,6 +1243,7 @@ Please try again or contact support if the issue persists.`);
     return completedDays;
   };
 
+  // ─── Campaign Loading & Orchestration ────────────────────────────────────
   const loadExistingCampaign = async (campaignId: string) => {
     try {
       console.log('📂 Loading existing campaign:', campaignId);
@@ -1877,6 +1844,33 @@ Please try again or contact support if the issue persists.`);
       navigateToView('checkpoint');
   };
 
+  // ─── Early Returns ────────────────────────────────────────────────────────
+  // Placed after all function declarations so that useEffect callbacks (which
+  // fire after the first render) can safely reference those functions even when
+  // the initial render exits early due to auth state.
+
+  if (authLoading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gray-50">
+        <div className="text-center">
+          <div className="w-16 h-16 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
+          <p className="text-gray-600 text-lg">Loading...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <LandingPage
+        onGetStarted={() => {
+          navigate('/brands');
+        }}
+      />
+    );
+  }
+
+  // ─── Render ───────────────────────────────────────────────────────────────
   return (
     <div className="min-h-screen bg-slate-50 pb-12">
       <nav className="bg-white border-b border-slate-200 px-8 py-4 sticky top-0 z-[100] shadow-sm">
