@@ -193,7 +193,17 @@ const InputForm: React.FC<Props> = ({ onSubmit, isLoading, initialData, viewMode
         company_size: formData.company_size || undefined
       },
       competitive: {
-        known_competitors: formData.known_competitors ? formData.known_competitors.split(',').map(s => s.trim()).filter(Boolean) : [],
+        known_competitors: formData.known_competitors ? formData.known_competitors.split(',').map(s => s.trim()).filter(Boolean).filter(name => {
+          const normalized = name.toLowerCase().replace(/[^a-z0-9\s]/g, '').trim();
+          const noCompetitorPhrases = [
+            'none', 'none yet', 'no', 'no competitors', 'no competitor', 'na', 'n/a',
+            'not sure', 'dont know', 'do not know', 'idk', 'unknown', 'nil', 'nothing',
+            'nope', 'no one', 'nobody', 'not applicable', 'not available', 'tbd',
+            'to be determined', 'havent researched', 'have not researched', 'not yet',
+            'no direct competitors', 'no known competitors', 'unsure'
+          ];
+          return !noCompetitorPhrases.includes(normalized);
+        }) : [],
         differentiation: formData.differentiation
       },
       brand_identity: {
@@ -468,8 +478,8 @@ const InputForm: React.FC<Props> = ({ onSubmit, isLoading, initialData, viewMode
             <div className="space-y-4">
               <div>
                 <label className="block text-sm font-bold text-slate-700 mb-1">Known Competitors (comma-separated)</label>
-                <input name="known_competitors" value={formData.known_competitors} onChange={handleChange} className={inputClass('known_competitors')} placeholder="e.g., Jasper, Copy.ai, Writesonic" />
-                <p className="text-xs text-slate-500 mt-1">Direct and indirect competitors - our agent will research their strategies</p>
+                <input name="known_competitors" value={formData.known_competitors} onChange={handleChange} className={inputClass('known_competitors')} placeholder="e.g., Jasper, Copy.ai, Writesonic (leave blank if none)" />
+                <p className="text-xs text-slate-500 mt-1">Direct and indirect competitors - leave blank if you don't have any yet. Our agent will research the competitive landscape either way.</p>
               </div>
               <div>
                 <label className="block text-sm font-bold text-slate-700 mb-1">What makes you different? *</label>
