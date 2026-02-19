@@ -978,10 +978,9 @@ function AppContent({ initialView }: AppContentProps) {
         generatedContent = await generateLinkedInContent(strategy, selectedTone, suggestion);
       }
       else if (channelLower.includes('twitter') || channelLower.includes('x')) {
-        console.log('🐦 Generating Twitter content...');
-        // Determine if it should be a thread or single tweet
-        const contentType = suggestion?.type?.toLowerCase().includes('thread') ? 'thread' : 'tweet';
-        generatedContent = await generateTwitterContent(strategy, selectedTone, suggestion, contentType);
+        console.log('🐦 Generating 3 daily tweets with wordplay...');
+        // Generate 3 daily tweets with wordplay variations on the same theme
+        generatedContent = await generateTwitterContent(strategy, selectedTone, suggestion, 'daily_tweets');
       }
       else if (channelLower.includes('youtube')) {
         console.log('▶️ Generating YouTube content...');
