@@ -42,7 +42,7 @@ const generateDailyData = (days: number) => {
 const CHANNEL_DATA = [
   { name: 'Instagram', value: 35, color: '#E1306C', followers: 4200, growth: 12.5, posts: 28 },
   { name: 'LinkedIn', value: 25, color: '#0077B5', followers: 2800, growth: 8.3, posts: 12 },
-  { name: 'Twitter', value: 20, color: '#1DA1F2', followers: 3100, growth: -2.1, posts: 45 },
+  { name: 'Twitter', value: 20, color: '#1DA1F2', followers: 3100, growth: -2.1, posts: 84 },
   { name: 'YouTube', value: 12, color: '#FF0000', followers: 890, growth: 15.7, posts: 4 },
   { name: 'Blog', value: 8, color: '#10B981', followers: 0, growth: 0, posts: 8 },
 ];

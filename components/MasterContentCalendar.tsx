@@ -605,22 +605,21 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
       }
     }
 
-    // Twitter - Daily (weekdays only)
-    const twitterChannel = roadmap.social_media?.find((ch: any) => 
+    // Twitter - 3 tweets daily (all 28 days)
+    const twitterChannel = roadmap.social_media?.find((ch: any) =>
       ch.channel_name.toLowerCase().includes('twitter') || ch.channel_name.toLowerCase().includes('x')
     );
     if (twitterChannel) {
       for (let day = 0; day < 28; day++) {
         const postDate = addDays(today, day);
-        if (postDate.getDay() === 0 || postDate.getDay() === 6) continue; // Skip weekends
-        
-        const suggestion = twitterChannel.content_suggestions?.[day % 5];
+
+        const suggestion = twitterChannel.content_suggestions?.[day % (twitterChannel.content_suggestions?.length || 1)];
         const eventId = `twitter_day_${day + 1}`;
-        
+
         // Check if THIS SPECIFIC content exists (by exact eventId match)
         const hasContent = !!mergedContent[eventId];
         const contentData = mergedContent[eventId]?.content || null;
-        
+
         events.push({
           id: eventId,
           channel: 'Twitter/X',
@@ -629,9 +628,9 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
           date: postDate,
           weekNumber: getWeekNumber(postDate),
           dayOfWeek: getDayOfWeek(postDate),
-          contentType: day % 3 === 0 ? 'Thread' : 'Tweet',
+          contentType: 'Daily Tweets',
           topic: suggestion?.topic || `Daily thought`,
-          description: suggestion?.description || 'Twitter engagement content',
+          description: suggestion?.description || '3 daily tweets with wordplay',
           priority: day < 7 ? 'high' : 'low',
           status: hasContent ? 'generated' : 'not_generated',
           estimatedTime: '15 min',
@@ -1777,8 +1776,52 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
                   {/* TWITTER/X */}
                   {(selectedEvent.channel === 'Twitter/X' || selectedEvent.channel === 'Twitter') && (
                     <div>
-                      {selectedEvent.content.tweets ? (
-                        // Thread
+                      {selectedEvent.content.content_type === 'Daily Tweets' && selectedEvent.content.daily_tweets ? (
+                        // Daily Tweets (3 wordplay variations)
+                        <div style={{ marginBottom: '24px' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                            <div>
+                              <h3 style={{ fontSize: '16px', fontWeight: '700', color: '#374151', margin: 0 }}>🐦 Daily Tweets - 3 Wordplay Variations</h3>
+                              {selectedEvent.content.theme && (
+                                <div style={{ fontSize: '13px', color: colors.gray, marginTop: '4px' }}>Theme: {selectedEvent.content.theme}</div>
+                              )}
+                            </div>
+                            <button
+                              onClick={() => copyToClipboard(selectedEvent.content.daily_tweets.map((t: any) => t.tweet_text).join('\n\n---\n\n'))}
+                              style={{ backgroundColor: colors.primary, color: 'white', padding: '8px 16px', border: 'none', borderRadius: '6px', fontSize: '13px', fontWeight: '600', cursor: 'pointer' }}
+                            >
+                              📋 Copy All 3
+                            </button>
+                          </div>
+                          {selectedEvent.content.daily_tweets.map((tweet: any, idx: number) => (
+                            <div key={idx} style={{ marginBottom: '16px' }}>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                  <span style={{ fontSize: '12px', fontWeight: '700', color: colors.gray }}>Tweet {idx + 1}/3</span>
+                                  {tweet.wordplay_type && (
+                                    <span style={{ fontSize: '11px', fontWeight: '600', color: '#1DA1F2', backgroundColor: '#EFF6FF', padding: '2px 8px', borderRadius: '4px', border: '1px solid #BFDBFE' }}>
+                                      {tweet.wordplay_type}
+                                    </span>
+                                  )}
+                                </div>
+                                <button
+                                  onClick={() => copyToClipboard(tweet.tweet_text)}
+                                  style={{ backgroundColor: colors.bgGray, color: colors.gray, padding: '4px 10px', border: 'none', borderRadius: '4px', fontSize: '11px', fontWeight: '600', cursor: 'pointer' }}
+                                >
+                                  Copy
+                                </button>
+                              </div>
+                              <div style={{ backgroundColor: '#F9FAFB', padding: '16px', borderRadius: '8px', fontSize: '15px', lineHeight: '1.6', color: '#1F2937', fontFamily: 'system-ui', border: '1px solid #E5E7EB' }}>
+                                {tweet.tweet_text}
+                              </div>
+                              <div style={{ marginTop: '4px', fontSize: '11px', color: colors.gray }}>
+                                {tweet.tweet_text?.length || tweet.character_count || 0}/280 chars
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      ) : selectedEvent.content.tweets ? (
+                        // Thread (legacy support)
                         <div style={{ marginBottom: '24px' }}>
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
                             <h3 style={{ fontSize: '16px', fontWeight: '700', color: '#374151', margin: 0 }}>🧵 Twitter Thread (Ready to Post)</h3>
@@ -1807,7 +1850,7 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
                           ))}
                         </div>
                       ) : (
-                        // Single Tweet
+                        // Single Tweet (legacy support)
                         <div style={{ marginBottom: '24px' }}>
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
                             <h3 style={{ fontSize: '16px', fontWeight: '700', color: '#374151', margin: 0 }}>🐦 Tweet (Ready to Post)</h3>

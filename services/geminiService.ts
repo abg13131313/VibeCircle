@@ -1165,16 +1165,16 @@ Make it insightful, authentic, and discussion-worthy. Ready to post.`;
 };
 
 // TWITTER CONTENT GENERATOR
-export const generateTwitterContent = async (strategy: any, selectedTone: any, suggestion: any, contentType: 'tweet' | 'thread' = 'tweet') => {
+export const generateTwitterContent = async (strategy: any, selectedTone: any, suggestion: any, contentType: 'tweet' | 'thread' | 'daily_tweets' = 'daily_tweets') => {
   const ai = new GoogleGenAI({ apiKey: getApiKey() });
   const model = DEFAULT_GEMINI_MODEL;
-  
+
   // Use global voice block builder (consistent across all channels)
   const voiceBlock = buildVoiceBlock(selectedTone);
-  
+
   console.log('[TERMINAL] 🧾 Voice block preview (Twitter):', voiceBlock.substring(0, 200) + '...');
-  
-  const systemInstruction = `You are a Twitter/X content strategist creating ${contentType === 'thread' ? 'engaging threads' : 'viral tweets'}.
+
+  const systemInstruction = `You are a Twitter/X content strategist creating ${contentType === 'thread' ? 'engaging threads' : 'viral tweets with clever wordplay'}.
 
 STRATEGIC CONTEXT:
 ${JSON.stringify({
@@ -1225,20 +1225,48 @@ Return JSON:
   "retweet_prompt": "Why people should RT this"
 }
 ` : `
-SINGLE TWEET STRUCTURE:
-- Hook/value in first 100 chars
-- Complete thought in 280 chars
-- Include action or insight
+DAILY TWEETS WITH WORDPLAY:
+Create exactly 3 different standalone tweets on the SAME topic/theme from the content brief above.
+Each tweet MUST use a DIFFERENT wordplay technique. Wordplay techniques include:
+- Pun (play on words with double meanings)
+- Metaphor/Analogy (comparing the topic to something unexpected)
+- Alliteration (repeating initial sounds for rhythm)
+- Rhyme/Rhythm (catchy rhythmic phrasing)
+- Double entendre (phrase with two interpretations)
+- Irony/Wit (saying the opposite or unexpected twist)
+- Wordplay twist (surprising reframe at the end)
+
+Each tweet must:
+- Be a COMPLETE standalone tweet (not part of a thread)
+- Use a DIFFERENT and CLEARLY IDENTIFIABLE wordplay technique
+- Stay under 280 characters (STRICT)
+- Share the same core message but deliver it with a unique creative spin
+- Be ready to post independently at different times of the day
 
 Return JSON:
 {
   "platform": "Twitter",
-  "content_type": "Tweet",
-  "tweet_text": "Complete tweet under 280 chars",
-  "character_count": 0,
-  "hashtags": ["optional"],
-  "reply_hook": "Follow-up question for replies",
-  "quote_tweet_angle": "How someone might quote this"
+  "content_type": "Daily Tweets",
+  "theme": "Brief description of the shared theme/topic",
+  "daily_tweets": [
+    {
+      "tweet_text": "First tweet with wordplay variation",
+      "character_count": 0,
+      "wordplay_type": "Name of wordplay technique used (e.g. Pun, Metaphor, Alliteration)"
+    },
+    {
+      "tweet_text": "Second tweet with different wordplay variation",
+      "character_count": 0,
+      "wordplay_type": "Name of wordplay technique used"
+    },
+    {
+      "tweet_text": "Third tweet with yet another wordplay variation",
+      "character_count": 0,
+      "wordplay_type": "Name of wordplay technique used"
+    }
+  ],
+  "hashtags": ["optional_max_2"],
+  "engagement_hook": "Question or statement to boost replies"
 }
 `}
 
@@ -1247,7 +1275,9 @@ Make it sharp, quotable, and Twitter-native. Ready to post.`;
   return withRetry(async () => {
     const response = await ai.models.generateContent({
       model,
-      contents: `Create ${contentType === 'thread' ? 'a thread' : 'a tweet'} that delivers value fast, aligns with our message, and drives engagement.`,
+      contents: contentType === 'thread'
+        ? `Create a thread that delivers value fast, aligns with our message, and drives engagement.`
+        : `Create 3 daily tweets with clever wordplay variations on the same theme. Each tweet should use a different wordplay technique while delivering the same core message. Make them sharp, witty, and independently postable.`,
       config: {
         responseMimeType: "application/json",
         systemInstruction

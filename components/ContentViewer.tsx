@@ -292,6 +292,106 @@ export const ContentViewer: React.FC<ContentViewerProps> = ({ content, onClose }
           </button>
         </div>
       );
+    } else if (data.content_type === 'Daily Tweets' && data.daily_tweets) {
+      return (
+        <div>
+          <div style={{ marginBottom: '24px', padding: '20px', backgroundColor: '#F9FAFB', borderRadius: '12px' }}>
+            <h3 style={{ fontSize: '18px', fontWeight: '700', marginBottom: '12px', color: '#1DA1F2' }}>
+              🐦 Daily Tweets (3 Wordplay Variations)
+            </h3>
+            {data.theme && (
+              <div style={{ fontSize: '16px', fontWeight: '600', color: '#1F2937', marginBottom: '8px' }}>
+                Theme: {data.theme}
+              </div>
+            )}
+            <div style={{ fontSize: '14px', color: '#6B7280' }}>
+              3 tweets - same message, different wordplay
+            </div>
+          </div>
+
+          <div style={{ marginBottom: '24px' }}>
+            {data.daily_tweets.map((tweet: any, idx: number) => (
+              <div
+                key={idx}
+                style={{
+                  backgroundColor: 'white',
+                  padding: '16px',
+                  borderRadius: '12px',
+                  border: '2px solid #E5E7EB',
+                  marginBottom: '16px',
+                  position: 'relative'
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <span style={{
+                      backgroundColor: '#1DA1F2',
+                      color: 'white',
+                      padding: '4px 10px',
+                      borderRadius: '6px',
+                      fontSize: '12px',
+                      fontWeight: '700'
+                    }}>
+                      Tweet {idx + 1}/3
+                    </span>
+                    {tweet.wordplay_type && (
+                      <span style={{
+                        backgroundColor: '#EFF6FF',
+                        color: '#1DA1F2',
+                        padding: '4px 10px',
+                        borderRadius: '6px',
+                        fontSize: '12px',
+                        fontWeight: '600',
+                        border: '1px solid #BFDBFE'
+                      }}>
+                        {tweet.wordplay_type}
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    onClick={() => copyToClipboard(tweet.tweet_text)}
+                    style={{
+                      backgroundColor: copied ? '#10B981' : '#1DA1F2',
+                      color: 'white',
+                      padding: '6px 14px',
+                      border: 'none',
+                      borderRadius: '6px',
+                      fontSize: '13px',
+                      fontWeight: '600',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    {copied ? '✓ Copied!' : '📋 Copy'}
+                  </button>
+                </div>
+                <div style={{ whiteSpace: 'pre-wrap', fontFamily: 'system-ui', lineHeight: '1.5' }}>
+                  {tweet.tweet_text}
+                </div>
+                <div style={{ fontSize: '12px', color: '#6B7280', marginTop: '8px' }}>
+                  {tweet.tweet_text?.length || tweet.character_count || 0} / 280 characters
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <button
+            onClick={() => copyToClipboard(data.daily_tweets?.map((t: any) => t.tweet_text).join('\n\n---\n\n') || '')}
+            style={{
+              backgroundColor: copied ? '#10B981' : '#1DA1F2',
+              color: 'white',
+              padding: '12px 24px',
+              border: 'none',
+              borderRadius: '8px',
+              fontSize: '16px',
+              fontWeight: '600',
+              cursor: 'pointer',
+              width: '100%'
+            }}
+          >
+            {copied ? '✓ Copied All 3 Tweets!' : '📋 Copy All 3 Tweets'}
+          </button>
+        </div>
+      );
     } else {
       return (
         <div>
