@@ -215,7 +215,7 @@ function AppContent({ initialView }: AppContentProps) {
       console.log('🔗 Syncing view from URL change:', urlView);
       setView(urlView);
     }
-  }, [location.pathname]);
+  }, [location.pathname, view]);
 
   // Auto-resume orchestration when pendingResumeRef is set and view is 'processing'
   useEffect(() => {
@@ -1361,42 +1361,12 @@ Please try again or contact support if the issue persists.`);
       setAgents(updatedAgents);
       console.log('✅ Agent statuses restored successfully');
 
-      // Check if campaign has generated content in Supabase
-      let hasGeneratedContent = false;
-      try {
-        const content = await authDb.content.getByStrategy(campaignId);
-        hasGeneratedContent = content && content.length > 0;
-        console.log('📊 Has generated content in DB?', hasGeneratedContent, `(${content.length} items)`);
-        
-        // If no roadmap but has content, create a minimal roadmap structure
-        if (hasGeneratedContent && !campaign.content_360_roadmap) {
-          console.log('🛠️ Creating minimal roadmap from existing content...');
-          const minimalRoadmap = {
-            social_media: [
-              { channel_name: 'Instagram', content_suggestions: [] },
-              { channel_name: 'LinkedIn', content_suggestions: [] },
-              { channel_name: 'Twitter', content_suggestions: [] },
-              { channel_name: 'YouTube', content_suggestions: [] }
-            ],
-            owned_media: [
-              { channel_name: 'Blog', content_suggestions: [] },
-              { channel_name: 'Email Marketing', content_suggestions: [] }
-            ],
-            paid_media: [],
-            lifecycle: [],
-            earned_media: [],
-            measurement: { channel_name: 'Analytics', content_suggestions: [] }
-          };
-          loadedState.content_360_roadmap = minimalRoadmap as any;
-          console.log('✅ Minimal roadmap created');
-        }
-      } catch (err) {
-        console.log('⚠️ Could not check for generated content:', err);
-      }
-      
-      // Navigate to appropriate view based on campaign status and data
-      // Priority 1: If has roadmap OR has generated content -> Go to calendar
-      if (campaign.status === 'completed' || campaign.content_360_roadmap || hasGeneratedContent) {
+      // IMPORTANT: Navigate to appropriate view IMMEDIATELY based on campaign data
+      // that is already available. Do NOT wait for the content DB query below,
+      // as that creates a race condition where the async completion overrides
+      // the user's tab navigation (e.g., clicking "Content Calendar" gets reset
+      // back to "Campaign HQ" when the content query finally resolves).
+      if (campaign.status === 'completed' || campaign.content_360_roadmap) {
         console.log('🎯 ✅ Campaign has roadmap/content - Going to COMMAND CENTER');
         setCommandCenterTab('dashboard');
         navigateToView('command_center');
@@ -1415,13 +1385,51 @@ Please try again or contact support if the issue persists.`);
       } else if (campaign.user_input) {
         console.log('[TERMINAL] 📝 Campaign has user_input but no phase outputs');
         console.log('[TERMINAL] ⚠️ NOT auto-resuming orchestration - user must manually trigger if needed');
-        // FIX: Do NOT auto-resume orchestration
-        // This was causing phase outputs to be wiped on every app reload
-        // Instead, show checkpoint page and let user manually continue if needed
         navigateToView('checkpoint');
       } else {
         console.log('📝 Campaign has no data, redirecting to input form');
         navigateToView('input');
+      }
+
+      // BACKGROUND: Check for generated content in Supabase.
+      // This runs AFTER navigation has already been decided above,
+      // so it won't override the user's tab selection.
+      try {
+        const content = await authDb.content.getByStrategy(campaignId);
+        const hasGeneratedContent = content && content.length > 0;
+        console.log('📊 Has generated content in DB?', hasGeneratedContent, `(${content?.length || 0} items)`);
+
+        // If no roadmap but has content, create a minimal roadmap structure
+        // and update React state properly (not mutating the already-set object)
+        if (hasGeneratedContent && !campaign.content_360_roadmap) {
+          console.log('🛠️ Creating minimal roadmap from existing content...');
+          const minimalRoadmap = {
+            social_media: [
+              { channel_name: 'Instagram', content_suggestions: [] },
+              { channel_name: 'LinkedIn', content_suggestions: [] },
+              { channel_name: 'Twitter', content_suggestions: [] },
+              { channel_name: 'YouTube', content_suggestions: [] }
+            ],
+            owned_media: [
+              { channel_name: 'Blog', content_suggestions: [] },
+              { channel_name: 'Email Marketing', content_suggestions: [] }
+            ],
+            paid_media: [],
+            lifecycle: [],
+            earned_media: [],
+            measurement: { channel_name: 'Analytics', content_suggestions: [] }
+          };
+          // Update state properly via setSharedState instead of mutating the object
+          setSharedState(prev => ({ ...prev, content_360_roadmap: minimalRoadmap as any }));
+          console.log('✅ Minimal roadmap created and state updated');
+
+          // Navigate to command center if we weren't already there
+          // (e.g., campaign wasn't completed but had generated content)
+          // Don't reset commandCenterTab - the user may have already navigated
+          navigateToView('command_center');
+        }
+      } catch (err) {
+        console.log('⚠️ Could not check for generated content:', err);
       }
     } catch (error) {
       console.error('❌ Failed to load campaign:', error);
