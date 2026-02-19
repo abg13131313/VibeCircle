@@ -322,7 +322,13 @@ Return a JSON object with these keys:
 }`,
     [AgentID.COMPETITOR_ANALYSIS]: `You are the Competitor Analysis Agent. Analyze the competitive landscape for the given product/brand using Google Search.
 
-CRITICAL: Your response MUST be valid JSON and nothing else. Do NOT include any markdown, explanations, or text outside the JSON object.
+CRITICAL RULES:
+1. Your response MUST be valid JSON and nothing else. Do NOT include any markdown, explanations, or text outside the JSON object.
+2. NEVER fabricate or invent competitor data. Only include competitors you can verify actually exist through search results.
+3. If the user has not provided any known competitors, or if the user indicated they have no competitors (e.g. "none", "none yet", "n/a", "not sure"), search for real competitors in the market but clearly note they were discovered through research.
+4. Do NOT invent URLs, social media handles, follower counts, or any statistics. Only include data you can verify from search results.
+5. If you cannot find reliable data for a field, omit it or use null rather than making up values.
+6. If there are genuinely no competitors found, return empty arrays for direct_competitors and indirect_competitors.
 
 Return a JSON object with these keys:
 {
@@ -388,7 +394,11 @@ Detect if input is 'brand_tone_options', 'week_1_content_calendar', 'execution_p
   const prompts: Record<string, string> = {
     [AgentID.ORCHESTRATOR]: `Analyze intake: ${JSON.stringify(state.user_input)}. Create ProductSnapshot.`,
     [AgentID.MARKET_INTEL]: `Research market intelligence for: ${JSON.stringify(state.product_snapshot || state.user_input)}. Return ONLY valid JSON, no markdown or explanations.`,
-    [AgentID.COMPETITOR_ANALYSIS]: `Analyze competitors for: ${JSON.stringify(state.product_snapshot || state.user_input)}. Return ONLY valid JSON, no markdown or explanations.`,
+    [AgentID.COMPETITOR_ANALYSIS]: `Analyze competitors for: ${JSON.stringify(state.product_snapshot || state.user_input)}. ${
+      (!state.user_input?.competitive?.known_competitors || state.user_input.competitive.known_competitors.length === 0)
+        ? 'NOTE: The user has not provided any known competitors. Search for real competitors in this market. Do NOT fabricate any competitor data - only include verified information from search results.'
+        : `The user has identified these competitors: ${state.user_input.competitive.known_competitors.join(', ')}. Research these specific competitors but do NOT fabricate any data - only include verified information from search results.`
+    } Return ONLY valid JSON, no markdown or explanations.`,
     [AgentID.AUDIENCE_DISCOVERY]: `Discover target audiences and communities for: ${JSON.stringify(state.product_snapshot || state.user_input)}. Return ONLY valid JSON, no markdown or explanations.`,
     [AgentID.CHANNEL_INTEL]: `Evaluate marketing channels for: ${JSON.stringify(state.product_snapshot || state.user_input)}.`,
     [AgentID.TREND_DETECTION]: `Find current trends for: ${state.product_snapshot?.category || JSON.stringify(state.user_input)}. Return ONLY valid JSON, no markdown or explanations.`,

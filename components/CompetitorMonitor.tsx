@@ -40,23 +40,17 @@ const CompetitorMonitor: React.FC<CompetitorMonitorProps> = ({ strategyId, brand
   }, [profiles, strategyId]);
 
   const generateSampleProfiles = (names: string[]): CompetitorProfile[] => {
-    const defaults = names.length > 0 ? names : ['CompetitorA', 'CompetitorB', 'CompetitorC'];
-    return defaults.map((name, i) => ({
-      id: generateId(), name, website: `https://${name.toLowerCase().replace(/\s+/g, '')}.com`,
-      social_profiles: { instagram: `@${name.toLowerCase()}`, linkedin: name.toLowerCase(), twitter: `@${name.toLowerCase()}` },
-      description: `A competing ${brandName ? 'product to ' + brandName : 'solution'} focused on similar market segments.`,
-      strengths: ['Strong brand recognition', 'Large user base', 'Well-funded'][i] ? ['Strong brand recognition', 'Large user base', 'Well-funded'].slice(0, 2 + i % 2) : ['Established market presence'],
-      weaknesses: ['Higher pricing', 'Slow to innovate', 'Poor mobile experience'].slice(0, 1 + i % 3),
-      recent_moves: [
-        { id: generateId(), competitor_id: '', type: ACTIVITY_TYPES[i % ACTIVITY_TYPES.length], title: `${name} launched new feature`, description: `New capability targeting enterprise customers`, impact: (['low', 'medium', 'high'] as const)[i % 3], detected_at: new Date(Date.now() - Math.random() * 86400000 * 14).toISOString(), action_needed: 'Monitor impact on our positioning' },
-        { id: generateId(), competitor_id: '', type: 'content' as const, title: `${name} published viral content`, description: 'Blog post gained significant traction on LinkedIn', impact: 'medium' as const, detected_at: new Date(Date.now() - Math.random() * 86400000 * 7).toISOString() },
-      ],
-      social_stats: {
-        instagram_followers: Math.floor(Math.random() * 50000) + 5000,
-        linkedin_followers: Math.floor(Math.random() * 30000) + 2000,
-        twitter_followers: Math.floor(Math.random() * 40000) + 3000,
-      },
-      content_frequency: { posts_per_week: Math.floor(Math.random() * 10) + 3, platforms_active: ['Instagram', 'LinkedIn', 'Twitter'].slice(0, 2 + i % 2) },
+    // Only create profiles for explicitly provided competitor names - never fabricate placeholder competitors
+    if (names.length === 0) return [];
+    return names.map((name) => ({
+      id: generateId(), name, website: '',
+      social_profiles: {},
+      description: `Competitor added during onboarding. Data will be populated from research.`,
+      strengths: [],
+      weaknesses: [],
+      recent_moves: [],
+      social_stats: {},
+      content_frequency: { posts_per_week: 0, platforms_active: [] },
       last_updated: new Date().toISOString(),
     }));
   };
@@ -105,6 +99,15 @@ const CompetitorMonitor: React.FC<CompetitorMonitorProps> = ({ strategyId, brand
       {/* Overview Tab */}
       {activeTab === 'overview' && (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(350px, 1fr))', gap: '16px' }}>
+          {profiles.length === 0 && (
+            <div style={{ gridColumn: '1 / -1', background: 'white', borderRadius: '12px', border: '2px dashed #D1D5DB', padding: '48px', textAlign: 'center' }}>
+              <div style={{ fontSize: '40px', marginBottom: '16px' }}>&#128269;</div>
+              <h3 style={{ fontSize: '18px', fontWeight: '700', color: '#374151', marginBottom: '8px' }}>No competitors tracked yet</h3>
+              <p style={{ fontSize: '14px', color: '#6B7280', marginBottom: '20px', maxWidth: '400px', margin: '0 auto 20px' }}>
+                Add competitors to monitor their strategies, social presence, and recent moves. Click "Add Competitor" above to get started.
+              </p>
+            </div>
+          )}
           {profiles.map(profile => (
             <div key={profile.id} onClick={() => setSelectedProfile(profile)} style={{
               background: 'white', borderRadius: '12px', border: `2px solid ${selectedProfile?.id === profile.id ? '#6366F1' : '#E5E7EB'}`,
@@ -165,9 +168,11 @@ const CompetitorMonitor: React.FC<CompetitorMonitorProps> = ({ strategyId, brand
                 </div>
               )}
 
-              <div style={{ marginTop: '12px', fontSize: '12px', color: '#6B7280' }}>
-                Posts: ~{profile.content_frequency.posts_per_week}/week across {profile.content_frequency.platforms_active.join(', ')}
-              </div>
+              {profile.content_frequency.posts_per_week > 0 && profile.content_frequency.platforms_active.length > 0 && (
+                <div style={{ marginTop: '12px', fontSize: '12px', color: '#6B7280' }}>
+                  Posts: ~{profile.content_frequency.posts_per_week}/week across {profile.content_frequency.platforms_active.join(', ')}
+                </div>
+              )}
             </div>
           ))}
         </div>
