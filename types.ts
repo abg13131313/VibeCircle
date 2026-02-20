@@ -184,6 +184,38 @@ export interface IndustryContext {
   positioning?: any;
 }
 
+// ============================================
+// SPRINT 1 — STRATEGY QUALITY TYPES
+// ============================================
+
+/** Verbatim customer language mined by the Voice of Customer agent */
+export interface VOCInsights {
+  verbatim_quotes: string[];           // Exact phrases customers use to describe their problem
+  outcome_language: string[];          // How customers describe success in their own words
+  switch_triggers: string[];           // What made them switch from a competitor
+  objections: string[];                // Exact wording of doubts/concerns
+  frustration_language: string[];      // Words used to describe the pain of NOT having the solution
+  top_phrases_for_content: string[];   // The 5 most content-ready verbatim phrases
+  data_sources: string[];              // Which platforms were searched
+}
+
+/**
+ * The Specificity Pack — injected into every Phase 2-3 content agent.
+ * Forces agents to reference real customer language, real numbers, and real
+ * competitor weaknesses instead of filling the vacuum with industry clichés.
+ */
+export interface SpecificityPack {
+  verbatim_customer_quotes: string[];       // 5 real phrases from the VOC agent
+  the_enemy: string;                        // The specific thing this product replaces / the villain
+  the_before: string;                       // Exactly what life looks like BEFORE the product
+  the_after: string;                        // Exactly what life looks like AFTER the product
+  the_contrarian_claim: string;             // The one belief this brand holds that most competitors disagree with
+  specific_numbers: string[];               // Stats / proof points with real numbers
+  competitor_weakness: string;              // The specific gap in the top competitor that we exploit
+  identity_transformation: string;          // "I'm going from [X] to [Y]"
+  banned_angles: string[];                  // Messages flagged by user at Checkpoint 3 (Sprint 2)
+}
+
 export interface SharedState {
   user_input: UserInput | null;
   product_snapshot: ProductSnapshot | null;
@@ -191,6 +223,10 @@ export interface SharedState {
   scraped_website_data?: ScrapedWebsiteData | null;
   /** Sprint 0: Phase 0 Product Intelligence dossier */
   product_intelligence?: ProductIntelligenceData | null;
+  /** Sprint 1: Voice of Customer insights (populated after VOC agent runs) */
+  voc_insights?: VOCInsights | null;
+  /** Sprint 1: Specificity Pack (built from product_intelligence + voc_insights, injected into Phase 2-3 agents) */
+  specificity_pack?: SpecificityPack | null;
   phase_1_outputs: Record<string, any>;
   phase_2_outputs: Record<string, any>;
   phase_3_outputs: Record<string, any>;
@@ -901,6 +937,8 @@ export enum AgentID {
   AUDIENCE_DISCOVERY = 'agent_3_audience',
   CHANNEL_INTEL = 'agent_4_channel',
   TREND_DETECTION = 'agent_5_trend',
+  /** Sprint 1: Voice of Customer agent — runs after Phase 1, feeds Specificity Pack */
+  VOICE_OF_CUSTOMER = 'agent_5b_voc',
   POSITIONING = 'agent_6_positioning',
   MESSAGING = 'agent_7_messaging',
   NARRATIVE = 'agent_8_narrative',

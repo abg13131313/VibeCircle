@@ -46,6 +46,7 @@ const INITIAL_AGENTS: AgentProgress[] = [
   { id: AgentID.AUDIENCE_DISCOVERY, name: 'Audience Discovery', phase: 1, status: 'idle' },
   { id: AgentID.CHANNEL_INTEL, name: 'Channel Intelligence', phase: 1, status: 'idle' },
   { id: AgentID.TREND_DETECTION, name: 'Trend Detection', phase: 1, status: 'idle' },
+  { id: AgentID.VOICE_OF_CUSTOMER, name: 'Voice of Customer', phase: 1, status: 'idle' }, // Sprint 1
   { id: AgentID.POSITIONING, name: 'Positioning Strategy', phase: 2, status: 'idle' },
   { id: AgentID.MESSAGING, name: 'Messaging Architect', phase: 2, status: 'idle' },
   { id: AgentID.NARRATIVE, name: 'Narrative Designer', phase: 2, status: 'idle' },
@@ -302,6 +303,7 @@ function AppContent({ initialView }: AppContentProps) {
       audience: AgentID.AUDIENCE_DISCOVERY,
       channel: AgentID.CHANNEL_INTEL,
       trend: AgentID.TREND_DETECTION,
+      voc: AgentID.VOICE_OF_CUSTOMER, // Sprint 1: Voice of Customer agent
       positioning: AgentID.POSITIONING,
       messaging: AgentID.MESSAGING,
       narrative: AgentID.NARRATIVE,
@@ -324,7 +326,7 @@ function AppContent({ initialView }: AppContentProps) {
       const res = await runAgent(agentId, stateRef.current);
 
       // Determine which phase this agent belongs to
-      const phase1Keys = ['market_intel', 'competitor', 'audience', 'channel', 'trend'];
+      const phase1Keys = ['market_intel', 'competitor', 'audience', 'channel', 'trend', 'voc']; // Sprint 1: VOC is Phase 1
       const phase2Keys = ['positioning', 'messaging', 'narrative', 'campaign'];
       const phase3Keys = ['content', 'community', 'performance'];
 
