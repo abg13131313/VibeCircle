@@ -7,6 +7,8 @@ interface PhaseReportsProps {
 }
 
 const AGENT_META: Record<string, { name: string; icon: string; color: string; bgColor: string }> = {
+  // Phase 0
+  product_intelligence: { name: 'Product Intelligence Dossier', icon: 'fa-file-alt', color: '#0EA5E9', bgColor: '#E0F2FE' },
   // Phase 1
   market_intel: { name: 'Market Intelligence', icon: 'fa-chart-line', color: '#3B82F6', bgColor: '#EFF6FF' },
   competitor: { name: 'Competitor Analysis', icon: 'fa-chess', color: '#8B5CF6', bgColor: '#F5F3FF' },
@@ -50,6 +52,175 @@ const PHASE_CONFIG = [
     icon: 'fa-rocket',
   },
 ];
+
+// ─── COMPETITOR TRUST BADGE RENDERER ───────────────────────────────────────
+// Sprint 0: Renders competitor data with verified/unverified trust indicators.
+// User can see at a glance which competitors have confirmed URLs vs AI-inferred.
+function renderCompetitorData(data: any): React.ReactNode {
+  const directCompetitors: any[] = data?.direct_competitors || [];
+  const indirectCompetitors: any[] = data?.indirect_competitors || [];
+  const verificationNote: string = data?.verification_note || '';
+  const hasUnverified = directCompetitors.some(c => c.unverified) || indirectCompetitors.some(c => c.unverified);
+
+  const VerifiedBadge = () => (
+    <span style={{
+      display: 'inline-flex', alignItems: 'center', gap: '4px',
+      background: '#D1FAE5', color: '#065F46',
+      padding: '2px 8px', borderRadius: '12px',
+      fontSize: '11px', fontWeight: 700,
+    }}>
+      <i className="fas fa-check-circle" style={{ fontSize: '9px' }}></i> Verified
+    </span>
+  );
+
+  const UnverifiedBadge = () => (
+    <span style={{
+      display: 'inline-flex', alignItems: 'center', gap: '4px',
+      background: '#FEF3C7', color: '#92400E',
+      padding: '2px 8px', borderRadius: '12px',
+      fontSize: '11px', fontWeight: 700, cursor: 'help',
+    }} title="No website URL confirmed. Review before building strategy on this entry.">
+      <i className="fas fa-exclamation-triangle" style={{ fontSize: '9px' }}></i> AI-Inferred
+    </span>
+  );
+
+  return (
+    <div>
+      {/* Warning banner if any unverified */}
+      {hasUnverified && (
+        <div style={{
+          background: '#FFFBEB', border: '1px solid #FDE68A',
+          borderRadius: '10px', padding: '12px 14px', marginBottom: '16px',
+          display: 'flex', alignItems: 'flex-start', gap: '10px',
+        }}>
+          <i className="fas fa-exclamation-triangle" style={{ color: '#D97706', fontSize: '14px', marginTop: '2px' }}></i>
+          <div>
+            <p style={{ fontSize: '13px', fontWeight: 700, color: '#92400E', margin: '0 0 4px' }}>
+              Some competitors are AI-Inferred
+            </p>
+            <p style={{ fontSize: '12px', color: '#78350F', margin: 0 }}>
+              Entries marked "AI-Inferred" could not be confirmed with a website URL. Review these before the strategy is built on them. You can delete or edit them below.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Direct competitors */}
+      {directCompetitors.length > 0 && (
+        <div style={{ marginBottom: '20px' }}>
+          <h4 style={{ fontSize: '13px', fontWeight: 700, color: '#6B7280', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '10px' }}>
+            Direct Competitors ({directCompetitors.length})
+          </h4>
+          <div style={{ display: 'grid', gap: '10px' }}>
+            {directCompetitors.map((comp, i) => (
+              <div key={i} style={{
+                background: 'white',
+                border: comp.unverified ? '1px solid #FDE68A' : '1px solid #D1FAE5',
+                borderLeft: comp.unverified ? '4px solid #F59E0B' : '4px solid #10B981',
+                borderRadius: '10px', padding: '14px 16px',
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <span style={{ fontSize: '15px', fontWeight: 700, color: '#111827' }}>{comp.name}</span>
+                    {comp.unverified ? <UnverifiedBadge /> : <VerifiedBadge />}
+                  </div>
+                  {comp.website_url && (
+                    <a
+                      href={comp.website_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{ fontSize: '11px', color: '#6366F1', textDecoration: 'none', fontWeight: 600 }}
+                    >
+                      <i className="fas fa-external-link-alt" style={{ marginRight: '3px', fontSize: '9px' }}></i>
+                      {comp.website_url.replace(/^https?:\/\//, '').split('/')[0]}
+                    </a>
+                  )}
+                </div>
+                {comp.description && (
+                  <p style={{ fontSize: '13px', color: '#374151', margin: '0 0 10px', lineHeight: '1.5' }}>{comp.description}</p>
+                )}
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginTop: '8px' }}>
+                  {comp.strengths?.length > 0 && (
+                    <div>
+                      <p style={{ fontSize: '11px', fontWeight: 700, color: '#10B981', margin: '0 0 4px', textTransform: 'uppercase' }}>Strengths</p>
+                      {comp.strengths.map((s: string, j: number) => (
+                        <p key={j} style={{ fontSize: '12px', color: '#374151', margin: '2px 0' }}>• {s}</p>
+                      ))}
+                    </div>
+                  )}
+                  {comp.weaknesses?.length > 0 && (
+                    <div>
+                      <p style={{ fontSize: '11px', fontWeight: 700, color: '#EF4444', margin: '0 0 4px', textTransform: 'uppercase' }}>Weaknesses</p>
+                      {comp.weaknesses.map((w: string, j: number) => (
+                        <p key={j} style={{ fontSize: '12px', color: '#374151', margin: '2px 0' }}>• {w}</p>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                {comp.specific_weakness_to_exploit && (
+                  <div style={{
+                    marginTop: '10px', background: '#EEF2FF', borderRadius: '8px', padding: '8px 12px',
+                  }}>
+                    <p style={{ fontSize: '11px', fontWeight: 700, color: '#4338CA', margin: '0 0 3px', textTransform: 'uppercase' }}>Gap to exploit</p>
+                    <p style={{ fontSize: '12px', color: '#3730A3', margin: 0 }}>{comp.specific_weakness_to_exploit}</p>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Indirect competitors */}
+      {indirectCompetitors.length > 0 && (
+        <div style={{ marginBottom: '16px' }}>
+          <h4 style={{ fontSize: '13px', fontWeight: 700, color: '#6B7280', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '10px' }}>
+            Indirect Competitors ({indirectCompetitors.length})
+          </h4>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+            {indirectCompetitors.map((comp, i) => (
+              <div key={i} style={{
+                background: comp.unverified ? '#FFFBEB' : '#F9FAFB',
+                border: comp.unverified ? '1px solid #FDE68A' : '1px solid #E5E7EB',
+                borderRadius: '8px', padding: '8px 12px',
+                display: 'flex', alignItems: 'center', gap: '6px',
+              }}>
+                <span style={{ fontSize: '13px', fontWeight: 600, color: '#374151' }}>{comp.name}</span>
+                {comp.unverified ? <UnverifiedBadge /> : comp.website_url ? <VerifiedBadge /> : null}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Other fields (market gaps, differentiation, etc.) */}
+      {['competitive_advantages', 'market_gaps', 'differentiation_opportunities', 'pricing_landscape'].map(field => {
+        if (!data?.[field]) return null;
+        return (
+          <div key={field} style={{ marginBottom: '12px' }}>
+            <h4 style={{ fontSize: '12px', fontWeight: 700, color: '#6B7280', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '6px' }}>
+              {field.replace(/_/g, ' ')}
+            </h4>
+            {renderDataValue(data[field])}
+          </div>
+        );
+      })}
+
+      {/* Verification note */}
+      {verificationNote && (
+        <div style={{
+          marginTop: '12px', background: '#F0FDF4', border: '1px solid #BBF7D0',
+          borderRadius: '8px', padding: '10px 12px',
+        }}>
+          <p style={{ fontSize: '12px', color: '#15803D', margin: 0 }}>
+            <i className="fas fa-info-circle" style={{ marginRight: '4px' }}></i>
+            {verificationNote}
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
 
 // Smart rendering for different data types
 function renderDataValue(value: any, depth = 0): React.ReactNode {
@@ -583,7 +754,11 @@ export const PhaseReports: React.FC<PhaseReportsProps> = ({ sharedState, onResta
                     borderTop: '1px solid #F3F4F6',
                     background: '#FAFAFA',
                   }}>
-                    {renderDataValue(agentData)}
+                    {/* Sprint 0: Use specialized competitor renderer with trust badges */}
+                    {agentKey === 'competitor' && (agentData.direct_competitors || agentData.indirect_competitors)
+                      ? renderCompetitorData(agentData)
+                      : renderDataValue(agentData)
+                    }
                   </div>
                 )}
 

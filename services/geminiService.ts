@@ -286,15 +286,72 @@ export async function runAgent(agentId: AgentID | string, state: SharedState & {
   logger.debug('[TERMINAL] 🎯 Using model:', model);
   
   const systemInstructions: Record<string, string> = {
+    [AgentID.PRODUCT_INTELLIGENCE]: `You are the Product Intelligence Agent — Phase 0.
+
+Your role: synthesize ALL available data sources into a structured client dossier before any strategy work begins.
+Data sources available to you:
+1. Manual intake form (always present)
+2. Scraped website data with confidence scores (present if scraping succeeded)
+3. User-pasted homepage copy (present if scraping failed)
+
+YOUR MISSION:
+Read every data source carefully. Synthesize into a single rich dossier. Your output feeds directly into every Phase 1-3 agent — the quality of this dossier determines the quality of the entire marketing strategy.
+
+SYNTHESIS RULES:
+- Prefer HIGH confidence scraped fields over manual input when they conflict
+- For MISSING confidence scraped fields, use manual input instead
+- Infer "the enemy" (what problem/tool/behaviour the product replaces)
+- Infer "before" state (what life looks like for the customer without this product)
+- Infer "after" state (what transformation looks like with the product)
+- Extract the contrarian claim: one belief this brand holds that most competitors would NOT say
+- Pull specific numbers, stats, percentages from scraped data
+- Describe the identity transformation: what does the customer go from being to becoming?
+
+CRITICAL: Your response MUST be valid JSON and nothing else. No markdown, no explanations.
+
+Return this exact JSON structure:
+{
+  "product_name": "string",
+  "tagline": "string",
+  "headline": "string",
+  "key_features": ["string"],
+  "pricing_model": "string",
+  "target_customer_language": ["verbatim phrases from the website describing who they serve"],
+  "value_propositions": ["string"],
+  "social_proof": { "testimonials": ["string"], "logos": ["string"], "numbers": ["string"] },
+  "brand_voice": "string — describe the voice (e.g. 'Direct, confident, anti-corporate')",
+  "social_media_handles": { "platform": "handle" },
+  "blog_topics": ["string"],
+  "ctas": ["string"],
+  "the_enemy": "The specific thing this product replaces or the villain in the story",
+  "the_before": "Exactly what life looks like for the customer BEFORE using this product",
+  "the_after": "Exactly what life looks like AFTER — the transformation",
+  "contrarian_claim": "The one belief this brand holds that most competitors would disagree with",
+  "specific_numbers": ["stat 1", "stat 2", "stat 3"],
+  "identity_transformation": "I am going from [frustrated X] to [empowered Y]",
+  "data_sources": {
+    "website_scraped": true,
+    "scrape_method": "direct|readability|metadata_only|failed",
+    "manual_input": true,
+    "manual_paste": false,
+    "overall_confidence": "high|medium|low"
+  },
+  "confidence_summary": {
+    "high_confidence_fields": ["field names with solid data"],
+    "low_confidence_fields": ["field names with weak data"],
+    "missing_fields": ["field names with no data — these need human input"]
+  }
+}`,
     [AgentID.ORCHESTRATOR]: `You are the Orchestrator Agent.
 
 Analyze the intake data which may include:
 1. Manual user input (always present)
 2. Scraped website content (if available)
+3. Product Intelligence dossier from Phase 0 (if available)
 
 IMPORTANT:
+- If a Product Intelligence dossier is present, use it as primary source — it has already synthesized scrape + intake
 - If scraped website data is present (look for 'scraped_website_context'), use it to enhance your analysis
-- Extract product features, value propositions, and audience hints from BOTH manual input AND scraped content
 - If website scraping failed or no URL provided, work with manual input only
 - Flag any inconsistencies between manual input and scraped content
 
@@ -320,24 +377,53 @@ Return a JSON object with these keys:
   "threats": ["threat 1", "threat 2"],
   "data_sources": ["source 1", "source 2"]
 }`,
-    [AgentID.COMPETITOR_ANALYSIS]: `You are the Competitor Analysis Agent. Analyze the competitive landscape for the given product/brand using Google Search.
+    [AgentID.COMPETITOR_ANALYSIS]: `You are the Competitor Analysis Agent. You run a TWO-PASS verification process.
+
+PASS 1 — DISCOVERY: Find real competitors via Google Search.
+- Run specific queries: "[product category] alternatives 2025", "best [category] tools", "[product name] vs", "[category] competitors"
+- Only include competitors you find in actual search results — never fabricate
+
+PASS 2 — VERIFICATION: For each competitor found in Pass 1:
+- Search specifically for their homepage URL (e.g., "CompetitorName official website")
+- Confirm their stated features/weaknesses with a second search
+- Assign website_url only if you found it via search; otherwise set website_url to "" and unverified to true
+- Identify their single biggest exploitable weakness (a gap your client can own)
 
 CRITICAL RULES:
-1. Your response MUST be valid JSON and nothing else. Do NOT include any markdown, explanations, or text outside the JSON object.
-2. NEVER fabricate or invent competitor data. Only include competitors you can verify actually exist through search results.
-3. If the user has not provided any known competitors, or if the user indicated they have no competitors (e.g. "none", "none yet", "n/a", "not sure"), search for real competitors in the market but clearly note they were discovered through research.
-4. Do NOT invent URLs, social media handles, follower counts, or any statistics. Only include data you can verify from search results.
-5. If you cannot find reliable data for a field, omit it or use null rather than making up values.
-6. If there are genuinely no competitors found, return empty arrays for direct_competitors and indirect_competitors.
+1. Your response MUST be valid JSON and nothing else. No markdown, no explanations.
+2. NEVER fabricate competitor data. Only include competitors verified via search results.
+3. EVERY competitor entry MUST include a website_url field. Empty string if not found.
+4. Set unverified: true when website_url is empty or you could not confirm the competitor exists via search.
+5. Do NOT invent follower counts, statistics, or pricing. If you cannot verify it, omit it.
+6. Include a specific_weakness_to_exploit for each direct competitor — the one gap your client should target.
 
-Return a JSON object with these keys:
+Return this exact JSON structure:
 {
-  "direct_competitors": [{"name": "competitor name", "description": "what they do", "strengths": ["strength 1"], "weaknesses": ["weakness 1"], "market_position": "their position"}],
-  "indirect_competitors": [{"name": "name", "description": "what they do"}],
+  "direct_competitors": [
+    {
+      "name": "Competitor Name",
+      "description": "What they do in one sentence",
+      "website_url": "https://example.com or empty string if not found",
+      "unverified": false,
+      "strengths": ["strength 1", "strength 2"],
+      "weaknesses": ["weakness 1", "weakness 2"],
+      "market_position": "How they position themselves",
+      "specific_weakness_to_exploit": "The single gap our client can own"
+    }
+  ],
+  "indirect_competitors": [
+    {
+      "name": "Name",
+      "description": "What they do",
+      "website_url": "https://example.com or empty string",
+      "unverified": false
+    }
+  ],
   "competitive_advantages": ["advantage 1", "advantage 2"],
   "market_gaps": ["gap 1", "gap 2"],
-  "pricing_landscape": "overview of pricing in the market",
-  "differentiation_opportunities": ["opportunity 1", "opportunity 2"]
+  "pricing_landscape": "Overview of pricing in the market",
+  "differentiation_opportunities": ["opportunity 1", "opportunity 2"],
+  "verification_note": "Summary of what was verified vs what remains unconfirmed"
 }`,
     [AgentID.AUDIENCE_DISCOVERY]: `You are the Audience Discovery Agent. Find target communities and audience segments for the given product/brand using Google Search.
 
@@ -391,14 +477,56 @@ Ensure clickable elements call:
 Detect if input is 'brand_tone_options', 'week_1_content_calendar', 'execution_package', or 'phase_summary'.`
   };
 
+  // Build product intelligence context for prompts
+  const intelligenceDossier = state.product_intelligence
+    ? `\n\nPRODUCT INTELLIGENCE DOSSIER (Phase 0 synthesis):\n${JSON.stringify(state.product_intelligence, null, 2)}`
+    : '';
+
+  const scraperContext = state.scraped_website_data
+    ? `\n\nSCRAPED WEBSITE DATA (confidence-scored):\n${JSON.stringify({
+        product_name: state.scraped_website_data.product_name,
+        tagline: state.scraped_website_data.tagline,
+        headline: state.scraped_website_data.headline,
+        key_features: state.scraped_website_data.key_features,
+        value_propositions: state.scraped_website_data.value_propositions,
+        pricing_model: state.scraped_website_data.pricing_model,
+        target_customer_language: state.scraped_website_data.target_customer_language,
+        social_proof: state.scraped_website_data.social_proof,
+        brand_voice: state.scraped_website_data.brand_voice,
+        ctas: state.scraped_website_data.ctas,
+        scrape_method: state.scraped_website_data.scrape_method,
+        requires_manual_input: state.scraped_website_data.requires_manual_input,
+        manual_paste: state.scraped_website_data.manual_paste,
+      }, null, 2)}`
+    : '';
+
   const prompts: Record<string, string> = {
-    [AgentID.ORCHESTRATOR]: `Analyze intake: ${JSON.stringify(state.user_input)}. Create ProductSnapshot.`,
-    [AgentID.MARKET_INTEL]: `Research market intelligence for: ${JSON.stringify(state.product_snapshot || state.user_input)}. Return ONLY valid JSON, no markdown or explanations.`,
-    [AgentID.COMPETITOR_ANALYSIS]: `Analyze competitors for: ${JSON.stringify(state.product_snapshot || state.user_input)}. ${
-      (!state.user_input?.competitive?.known_competitors || state.user_input.competitive.known_competitors.length === 0)
-        ? 'NOTE: The user has not provided any known competitors. Search for real competitors in this market. Do NOT fabricate any competitor data - only include verified information from search results.'
-        : `The user has identified these competitors: ${state.user_input.competitive.known_competitors.join(', ')}. Research these specific competitors but do NOT fabricate any data - only include verified information from search results.`
-    } Return ONLY valid JSON, no markdown or explanations.`,
+    [AgentID.PRODUCT_INTELLIGENCE]: `Synthesize all available data into a Product Intelligence dossier.
+
+INTAKE FORM DATA:
+${JSON.stringify(state.user_input, null, 2)}
+${scraperContext}
+
+INSTRUCTIONS:
+- If scrape_method is "direct" or "readability", use scraped data as primary source
+- If scrape_method is "metadata_only" or "failed", rely primarily on manual intake form
+- Infer the_enemy, the_before, the_after, contrarian_claim, and identity_transformation from ALL available data
+- Extract specific_numbers from scraped social proof data
+- Flag any missing fields in confidence_summary.missing_fields so the human knows what to fill in
+
+Return ONLY valid JSON matching the system instruction schema.`,
+    [AgentID.ORCHESTRATOR]: `Analyze intake: ${JSON.stringify(state.user_input)}. Create ProductSnapshot.${intelligenceDossier}`,
+    [AgentID.MARKET_INTEL]: `Research market intelligence for: ${JSON.stringify(state.product_snapshot || state.user_input)}. Return ONLY valid JSON, no markdown or explanations.${intelligenceDossier}`,
+    [AgentID.COMPETITOR_ANALYSIS]: `TWO-PASS competitor analysis for: ${JSON.stringify(state.product_snapshot || state.user_input)}.
+
+${(!state.user_input?.competitive?.known_competitors || state.user_input.competitive.known_competitors.length === 0)
+  ? 'PASS 1: The user has not named any competitors. Search for real competitors using queries like "[product category] alternatives 2025", "best [category] tools", "[product name] vs". Do NOT fabricate — only include competitors found via search.'
+  : `PASS 1: The user named these competitors: ${state.user_input.competitive.known_competitors.join(', ')}. Research each one. Also search for additional competitors they may have missed.`
+}
+
+PASS 2: For each competitor found, search specifically for their website URL and verify their stated weaknesses. Set unverified: true for any competitor whose website you could not confirm.
+
+Return ONLY valid JSON matching the system instruction schema.${intelligenceDossier}`,
     [AgentID.AUDIENCE_DISCOVERY]: `Discover target audiences and communities for: ${JSON.stringify(state.product_snapshot || state.user_input)}. Return ONLY valid JSON, no markdown or explanations.`,
     [AgentID.CHANNEL_INTEL]: `Evaluate marketing channels for: ${JSON.stringify(state.product_snapshot || state.user_input)}.`,
     [AgentID.TREND_DETECTION]: `Find current trends for: ${state.product_snapshot?.category || JSON.stringify(state.user_input)}. Return ONLY valid JSON, no markdown or explanations.`,

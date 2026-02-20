@@ -45,6 +45,14 @@ const InputForm: React.FC<Props> = ({ onSubmit, isLoading, initialData, viewMode
   const [currentStep, setCurrentStep] = useState(1);
   const totalSteps = 8;
 
+  /**
+   * Sprint 0 — Progressive disclosure intake.
+   * Stage 1: 3 fields only, launches immediately.
+   * Stage 2: Optional multi-step refinement (existing form).
+   * viewMode bypasses Stage 1 and shows full form.
+   */
+  const [formStage, setFormStage] = useState<'stage1' | 'stage2'>(viewMode || initialData ? 'stage2' : 'stage1');
+
   // Initialize form data from props or empty
   const getInitialFormData = () => {
     if (!initialData) {
@@ -116,6 +124,62 @@ const InputForm: React.FC<Props> = ({ onSubmit, isLoading, initialData, viewMode
   const [formData, setFormData] = useState(getInitialFormData());
 
   const [errors, setErrors] = useState<Record<string, string>>({});
+
+  /** Stage 1 quick-launch: submit with just the 3 required fields + sensible defaults */
+  const handleStage1Submit = () => {
+    const stage1Errors: Record<string, string> = {};
+    if (!formData.one_line_description.trim()) stage1Errors.one_line_description = 'Please describe what your product does';
+    if (!formData.ideal_customer.trim()) stage1Errors.ideal_customer = 'Please describe your primary customer';
+    setErrors(stage1Errors);
+    if (Object.keys(stage1Errors).length > 0) return;
+
+    const input: UserInput = {
+      campaign_name: formData.campaign_name || formData.product_name || 'My Marketing Strategy',
+      product: {
+        name: formData.product_name || 'My Product',
+        url: formData.website_url || '',
+        one_line_description: formData.one_line_description,
+      },
+      brand_name: formData.product_name || 'My Product',
+      brand_logo: formData.brand_logo || undefined,
+      business: {
+        industry: formData.industry || 'Technology',
+        stage: formData.stage || 'early_traction',
+        primary_goal: formData.primary_goal || 'leads',
+        goal_details: formData.goal_details || '',
+      },
+      target_market: {
+        ideal_customer: formData.ideal_customer,
+        pain_point: formData.pain_point || 'Not yet specified',
+        geography: formData.geography.length > 0 ? formData.geography : ['Global'],
+        company_size: formData.company_size || undefined,
+      },
+      competitive: {
+        known_competitors: [],
+        differentiation: formData.differentiation || 'To be determined during research',
+      },
+      brand_identity: {
+        brand_values: formData.brand_values.length > 0 ? formData.brand_values : ['Quality', 'Innovation'],
+        brand_promise: formData.brand_promise || '',
+        brand_story: formData.brand_story || '',
+        tone_keywords: formData.tone_keywords.length > 0 ? formData.tone_keywords : ['Professional', 'Helpful'],
+        visual_style_preference: formData.visual_style_preference || 'modern_minimal',
+      },
+      brand_personality: {
+        communication_style: formData.communication_style || 'founder_authentic',
+        content_creator: formData.content_creator || 'founder',
+        available_time: formData.available_time || 'medium',
+      },
+      current_state: {
+        active_channels: formData.active_channels,
+        biggest_challenge: formData.biggest_challenge || '',
+        current_audience_size: formData.current_audience_size || undefined,
+        content_frequency: formData.content_frequency || 'few_per_week',
+      },
+      monthly_budget: formData.monthly_budget ? Number(formData.monthly_budget) : undefined,
+    };
+    onSubmit(input);
+  };
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
     const { name, value } = e.target;
@@ -253,13 +317,143 @@ const InputForm: React.FC<Props> = ({ onSubmit, isLoading, initialData, viewMode
     { label: 'Budget', value: formData.monthly_budget ? `$${formData.monthly_budget}/mo` : 'Not specified' },
   ];
 
+  // ─── STAGE 1: Quick-start form (3 fields only) ─────────────────────────────
+  if (formStage === 'stage1') {
+    return (
+      <div className="max-w-2xl mx-auto bg-white rounded-3xl shadow-2xl overflow-hidden border border-slate-100">
+        {/* Stage 1 header */}
+        <div className="bg-slate-900 p-8 text-center">
+          <div className="inline-flex items-center gap-2 bg-indigo-500/20 text-indigo-300 px-3 py-1 rounded-full text-xs font-bold mb-4">
+            60-second start
+          </div>
+          <h2 className="text-3xl font-black text-white uppercase tracking-tighter">
+            Get Your Marketing Strategy
+          </h2>
+          <p className="text-slate-400 text-sm mt-2">
+            Answer 3 questions. We'll scrape your site, run 12 AI agents, and show you a complete 90-day strategy.
+          </p>
+        </div>
+
+        <div className="p-8 space-y-6">
+          {/* Field 1: Website URL */}
+          <div>
+            <label className="block text-sm font-bold text-slate-700 mb-1">
+              Your website URL
+              <span className="text-slate-400 font-normal ml-2">(optional — we'll analyze it automatically)</span>
+            </label>
+            <input
+              type="url"
+              name="website_url"
+              value={formData.website_url}
+              onChange={handleChange}
+              className="w-full px-4 py-3 rounded-xl border-2 border-slate-100 focus:border-indigo-500 outline-none transition"
+              placeholder="https://yourwebsite.com"
+            />
+            <p className="text-xs text-slate-500 mt-1">
+              We'll extract features, value props, and brand voice automatically. No URL? No problem — just skip it.
+            </p>
+          </div>
+
+          {/* Field 2: One-line description */}
+          <div>
+            <label className="block text-sm font-bold text-slate-700 mb-1">
+              What does your product do in one sentence? <span className="text-rose-500">*</span>
+            </label>
+            <textarea
+              name="one_line_description"
+              value={formData.one_line_description}
+              onChange={handleChange}
+              className={`w-full px-4 py-3 rounded-xl border-2 ${errors.one_line_description ? 'border-rose-300 bg-rose-50' : 'border-slate-100 focus:border-indigo-500'} outline-none transition h-20`}
+              placeholder="e.g., We help SaaS founders automate content marketing so they can focus on product"
+            />
+            {errors.one_line_description && (
+              <p className="text-xs text-rose-500 mt-1">{errors.one_line_description}</p>
+            )}
+          </div>
+
+          {/* Field 3: Primary customer */}
+          <div>
+            <label className="block text-sm font-bold text-slate-700 mb-1">
+              Who is your primary customer? <span className="text-rose-500">*</span>
+            </label>
+            <input
+              name="ideal_customer"
+              value={formData.ideal_customer}
+              onChange={handleChange}
+              className={`w-full px-4 py-3 rounded-xl border-2 ${errors.ideal_customer ? 'border-rose-300 bg-rose-50' : 'border-slate-100 focus:border-indigo-500'} outline-none transition`}
+              placeholder="e.g., SaaS founders with 1-10 employees, pre-Series A, struggling with marketing"
+            />
+            {errors.ideal_customer && (
+              <p className="text-xs text-rose-500 mt-1">{errors.ideal_customer}</p>
+            )}
+          </div>
+
+          {/* What happens next */}
+          <div className="bg-indigo-50 rounded-2xl p-5 border border-indigo-100">
+            <p className="text-xs font-bold text-indigo-800 uppercase tracking-wide mb-3">What happens next:</p>
+            <div className="space-y-2 text-sm text-indigo-700">
+              <div className="flex items-center gap-2">
+                <span className="w-5 h-5 bg-indigo-200 text-indigo-900 text-xs font-bold rounded-full flex items-center justify-center flex-shrink-0">0</span>
+                <span>Website scraped → Product Intelligence dossier created</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="w-5 h-5 bg-indigo-200 text-indigo-900 text-xs font-bold rounded-full flex items-center justify-center flex-shrink-0">1</span>
+                <span>5 research agents run in parallel (market, competitors, audience, channels, trends)</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="w-5 h-5 bg-indigo-200 text-indigo-900 text-xs font-bold rounded-full flex items-center justify-center flex-shrink-0">2</span>
+                <span>Positioning, messaging, and 90-day campaign plan created</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="w-5 h-5 bg-indigo-200 text-indigo-900 text-xs font-bold rounded-full flex items-center justify-center flex-shrink-0">3</span>
+                <span>30 days of social content + images generated</span>
+              </div>
+            </div>
+          </div>
+
+          {/* CTA buttons */}
+          <button
+            onClick={handleStage1Submit}
+            disabled={isLoading}
+            className="w-full py-4 bg-indigo-600 text-white font-bold rounded-xl shadow-lg hover:shadow-indigo-500/30 transition disabled:opacity-50"
+          >
+            {isLoading ? 'Analyzing your product...' : 'Generate My Marketing Strategy'}
+          </button>
+
+          <div className="text-center">
+            <button
+              type="button"
+              onClick={() => setFormStage('stage2')}
+              className="text-sm text-slate-500 hover:text-indigo-600 transition underline"
+            >
+              Refine details first (recommended for best results)
+            </button>
+            <p className="text-xs text-slate-400 mt-1">
+              Customize industry, budget, brand voice, and more before running the agents
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ─── STAGE 2: Full multi-step form ─────────────────────────────────────────
   return (
     <div className="max-w-3xl mx-auto bg-white rounded-3xl shadow-2xl overflow-hidden border border-slate-100">
       {/* Header */}
       <div className="bg-slate-900 p-8">
         <div className="text-center">
+          {!viewMode && (
+            <button
+              type="button"
+              onClick={() => setFormStage('stage1')}
+              className="inline-flex items-center gap-1 text-slate-500 hover:text-slate-300 text-xs mb-3 transition"
+            >
+              ← Back to quick start
+            </button>
+          )}
           <h2 className="text-3xl font-black text-white uppercase tracking-tighter">
-            {viewMode ? 'Campaign Intake Form (View Mode)' : 'Strategic Brand Intake'}
+            {viewMode ? 'Campaign Intake Form (View Mode)' : 'Detailed Strategy Intake'}
           </h2>
           {viewMode && (
             <div className="mt-2 inline-flex items-center gap-2 bg-emerald-500/20 text-emerald-300 px-3 py-1 rounded-full text-xs font-bold">

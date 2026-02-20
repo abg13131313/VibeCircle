@@ -187,6 +187,10 @@ export interface IndustryContext {
 export interface SharedState {
   user_input: UserInput | null;
   product_snapshot: ProductSnapshot | null;
+  /** Sprint 0: structured scrape output from the upgraded 4-layer scraper */
+  scraped_website_data?: ScrapedWebsiteData | null;
+  /** Sprint 0: Phase 0 Product Intelligence dossier */
+  product_intelligence?: ProductIntelligenceData | null;
   phase_1_outputs: Record<string, any>;
   phase_2_outputs: Record<string, any>;
   phase_3_outputs: Record<string, any>;
@@ -754,10 +758,143 @@ export interface WeeklyReviewData {
 }
 
 // ============================================
+// SPRINT 0 — RESEARCH INFRASTRUCTURE TYPES
+// ============================================
+
+/** Confidence level attached to every scraped field */
+export type ConfidenceLevel = 'high' | 'medium' | 'low' | 'missing';
+
+/** How the scrape succeeded (or failed) */
+export type ScrapeMethod = 'direct' | 'readability' | 'metadata_only' | 'failed';
+
+/** A scraped value paired with a confidence score */
+export interface ScoredField<T> {
+  value: T;
+  confidence: ConfidenceLevel;
+}
+
+/** Full structured output from the upgraded scraper (Sprint 0) */
+export interface ScrapedWebsiteData {
+  success: boolean;
+  url: string;
+  scrape_method: ScrapeMethod;
+  requires_manual_input: boolean;
+  product_name: ScoredField<string>;
+  tagline: ScoredField<string>;
+  headline: ScoredField<string>;
+  key_features: ScoredField<string[]>;
+  pricing_model: ScoredField<string>;
+  target_customer_language: ScoredField<string[]>;
+  value_propositions: ScoredField<string[]>;
+  social_proof: ScoredField<{ testimonials: string[]; logos: string[]; numbers: string[] }>;
+  brand_voice: ScoredField<string>;
+  social_media_handles: ScoredField<Record<string, string>>;
+  blog_topics: ScoredField<string[]>;
+  ctas: ScoredField<string[]>;
+  // Legacy fields (kept for backward compatibility)
+  metadata: {
+    title?: string;
+    description?: string;
+    keywords?: string[];
+    og_title?: string;
+    og_description?: string;
+    og_image?: string;
+  };
+  content: {
+    headings: { h1: string[]; h2: string[]; h3: string[] };
+    paragraphs: string[];
+    links: { internal: string[]; external: string[] };
+  };
+  structure: {
+    hasNav: boolean;
+    hasFooter: boolean;
+    hasBlog: boolean;
+    hasProducts: boolean;
+    hasPricing: boolean;
+    hasAbout: boolean;
+    hasContact: boolean;
+  };
+  extracted_info: {
+    product_features: string[];
+    value_propositions: string[];
+    target_audience_hints: string[];
+    company_mission?: string;
+    unique_selling_points: string[];
+  };
+  error?: string;
+  warning?: string;
+  scrape_layers_attempted?: string[];
+  /** User-pasted homepage copy when scraping fails — feeds into Product Intelligence agent */
+  manual_paste?: string;
+}
+
+/** Product Intelligence dossier — synthesized by Phase 0 agent */
+export interface ProductIntelligenceData {
+  product_name: string;
+  tagline: string;
+  headline: string;
+  key_features: string[];
+  pricing_model: string;
+  target_customer_language: string[];
+  value_propositions: string[];
+  social_proof: { testimonials: string[]; logos: string[]; numbers: string[] };
+  brand_voice: string;
+  social_media_handles: Record<string, string>;
+  blog_topics: string[];
+  ctas: string[];
+  /** Derived by Phase 0 synthesis */
+  the_enemy: string;           // The thing the product replaces / the villain
+  the_before: string;          // What life looks like before the product
+  the_after: string;           // What life looks like after the product
+  contrarian_claim: string;    // The one belief this brand holds that the category disagrees with
+  specific_numbers: string[];  // Stats / proof points
+  identity_transformation: string; // "I'm going from ___ to ___"
+  data_sources: {
+    website_scraped: boolean;
+    scrape_method: ScrapeMethod;
+    manual_input: boolean;
+    manual_paste: boolean;
+    overall_confidence: ConfidenceLevel;
+  };
+  confidence_summary: {
+    high_confidence_fields: string[];
+    low_confidence_fields: string[];
+    missing_fields: string[];
+  };
+}
+
+/**
+ * A competitor entry from the upgraded competitor agent.
+ * Every competitor must include a citation URL.
+ * If no URL was found during research the entry is marked unverified.
+ */
+export interface VerifiedCompetitor {
+  name: string;
+  description: string;
+  website_url: string;          // Required — empty string if not found
+  unverified: boolean;          // true when website_url is missing
+  strengths: string[];
+  weaknesses: string[];
+  market_position: string;
+  specific_weakness_to_exploit?: string; // The one gap we can own
+}
+
+export interface VerifiedCompetitorAnalysis {
+  direct_competitors: VerifiedCompetitor[];
+  indirect_competitors: Array<{ name: string; description: string; website_url?: string; unverified?: boolean }>;
+  competitive_advantages: string[];
+  market_gaps: string[];
+  pricing_landscape: string;
+  differentiation_opportunities: string[];
+  verification_note: string;    // Summary of what was and wasn't verified
+}
+
+// ============================================
 // AGENT IDs
 // ============================================
 
 export enum AgentID {
+  PRODUCT_INTELLIGENCE = 'agent_0_product_intelligence',
   ORCHESTRATOR = 'orchestrator',
   MARKET_INTEL = 'agent_1_market_intel',
   COMPETITOR_ANALYSIS = 'agent_2_competitor',

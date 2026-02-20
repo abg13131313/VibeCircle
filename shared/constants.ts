@@ -11,6 +11,7 @@ import { AgentID } from '../types';
 
 /** Maps AgentID enum values to short output keys used in phase outputs */
 export const AGENT_KEY_MAP: Record<string, string> = {
+  [AgentID.PRODUCT_INTELLIGENCE]: 'product_intelligence',
   [AgentID.MARKET_INTEL]: 'market_intel',
   [AgentID.COMPETITOR_ANALYSIS]: 'competitor',
   [AgentID.AUDIENCE_DISCOVERY]: 'audience',
@@ -61,6 +62,7 @@ export const PHASE_3_KEYS = PHASE_3_AGENT_IDS.map(id => AGENT_KEY_MAP[id]);
 
 /** Agents that require Google Search grounding */
 export const SEARCH_GROUNDED_AGENTS = new Set([
+  AgentID.PRODUCT_INTELLIGENCE,
   AgentID.MARKET_INTEL,
   AgentID.COMPETITOR_ANALYSIS,
   AgentID.AUDIENCE_DISCOVERY,
