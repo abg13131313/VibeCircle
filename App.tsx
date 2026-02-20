@@ -1624,7 +1624,6 @@ Please try again or contact support if the issue persists.`);
                   paragraphs: scrapedData.content.paragraphs,
                   internal_links: scrapedData.content.links.internal,
                   external_links: scrapedData.content.links.external,
-                  images: scrapedData.content.images,
                   has_nav: scrapedData.structure.hasNav,
                   has_footer: scrapedData.structure.hasFooter,
                   has_blog: scrapedData.structure.hasBlog,
@@ -1696,6 +1695,30 @@ Please try again or contact support if the issue persists.`);
           output: '⚠️ No website URL provided. Using manual input only...'
         });
         await sleep(1000);
+      }
+
+      // STEP 1.5: Store scraped data in SharedState so agents can access it
+      if (scrapedData) {
+        state.scraped_website_data = scrapedData;
+        setSharedState({ ...state });
+      }
+
+      // STEP 1.6: Run Product Intelligence agent (Phase 0)
+      // Synthesizes scrape + intake into a structured dossier before any strategy work
+      if (scrapedData?.success || input.product?.url) {
+        console.log('🧠 ============================================');
+        console.log('🧠 STEP 1.6: PRODUCT INTELLIGENCE AGENT (Phase 0)');
+        console.log('🧠 ============================================');
+        try {
+          updateAgent(AgentID.ORCHESTRATOR, { status: 'running', output: 'Building Product Intelligence dossier...' });
+          const intelligenceDossier = await runAgent(AgentID.PRODUCT_INTELLIGENCE, state);
+          state.product_intelligence = intelligenceDossier;
+          setSharedState({ ...state });
+          console.log('✅ Product Intelligence dossier created');
+        } catch (e: any) {
+          console.warn('⚠️ Product Intelligence agent failed (non-critical):', e.message);
+          // Non-critical — continue without dossier
+        }
       }
 
       // STEP 2: Run Orchestrator with enhanced context
@@ -2765,7 +2788,23 @@ Please try again or contact support if the issue persists.`);
               </button>
             </div>
             <div style={{ padding: '0' }}>
-              <WebsiteScrapingResults scrapedData={sharedState.product_snapshot?.website_scraped_data || null} />
+              <WebsiteScrapingResults
+                scrapedData={sharedState.product_snapshot?.website_scraped_data || sharedState.scraped_website_data || null}
+                onManualPaste={(pastedText) => {
+                  setSharedState(prev => {
+                    const updatedScrape = prev.scraped_website_data
+                      ? { ...prev.scraped_website_data, manual_paste: pastedText, requires_manual_input: false }
+                      : null;
+                    const updatedSnapshot = prev.product_snapshot?.website_scraped_data
+                      ? {
+                          ...prev.product_snapshot,
+                          website_scraped_data: { ...prev.product_snapshot.website_scraped_data, manual_paste: pastedText }
+                        }
+                      : prev.product_snapshot;
+                    return { ...prev, scraped_website_data: updatedScrape, product_snapshot: updatedSnapshot };
+                  });
+                }}
+              />
             </div>
           </div>
         </div>
