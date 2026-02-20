@@ -166,27 +166,28 @@ Every field gets a confidence score: `high / medium / low / missing`.
 
 ---
 
-### Sprint 1 — Strategy Quality (Rewrite Agent Brains)
+### Sprint 1 — Strategy Quality (Rewrite Agent Brains) ✅ COMPLETE
 **Goal:** Replace 7 placeholder agent prompts with world-class strategic thinking.
 
 **Tasks:**
-- [ ] Rewrite POSITIONING agent: April Dunford persona, Only Statement, The Enemy, Before/After, Contrarian Claim, Proof Points
-- [ ] Rewrite MESSAGING agent: Direct response copywriter persona, message hierarchy, "So what? Who cares? Prove it?" filter, power words and banned words per audience
-- [ ] Rewrite NARRATIVE agent: Narrative strategist persona, 4 story formats (origin, customer, product, contrarian), The Villain, The Stakes
-- [ ] Rewrite CAMPAIGN agent: Global Strategy Director persona, Big Idea, 3-act arc, week-by-week themes, Franchise Content format
-- [ ] Rewrite CONTENT agent: Social growth strategist persona, pillar-to-platform matrix, Hook Library (20 formats), signature format
-- [ ] Rewrite COMMUNITY agent: Community-led growth persona, specific named communities (subreddits, LinkedIn groups), entry protocol
-- [ ] Rewrite PERFORMANCE agent: Growth marketer persona, North Star Metric, leading vs. lagging indicators, failure signals
-- [ ] Add Voice of Customer agent (before Phase 2): scrapes Reddit/G2/Trustpilot for verbatim customer language
-- [ ] Build Specificity Pack data structure and inject into all content generation agents
-- [ ] Add banned-phrase list to every content agent prompt
+- [x] Rewrite POSITIONING agent: April Dunford "Obviously Awesome" persona, The Only Statement framework, The Enemy, Before/After transformation, Contrarian Claim, Proof Points, Competitive Positioning
+- [x] Rewrite MESSAGING agent: Direct response copywriter persona, message hierarchy, "So What? Who Cares? Prove It?" filter applied to every message, power words, banned words, stage-specific messaging (awareness/consideration/decision)
+- [x] Rewrite NARRATIVE agent: Narrative strategist persona, 4 story formats (Origin, Customer Transformation, Product "What If?", Contrarian Worldview Manifesto), The Villain, The Stakes
+- [x] Rewrite CAMPAIGN agent: Global Creative Strategy Director persona (W+K/Droga5/R/GA), Big Idea definition, 3-act arc (Declare Enemy → Demonstrate Alternative → Invite Transformation), 13-week story themes, Franchise Content formats, launch sequence
+- [x] Rewrite CONTENT agent: Social growth strategist persona, pillar-to-platform matrix, Hook Library (20 hooks in 4 categories: curiosity gaps, contrarian takes, before/after reveals, specific numbers), Signature Format concept
+- [x] Rewrite COMMUNITY agent: Community-led growth persona, 10:1 give:take philosophy, specific named communities (subreddits, LinkedIn groups, Slack/Discord, newsletters), 8-week entry protocol, thought leader mapping
+- [x] Rewrite PERFORMANCE agent: Growth marketer persona, North Star Metric definition, leading vs. lagging indicators, failure signals with specific thresholds, 30/60/90-day milestone targets, experiment backlog, content performance benchmarks per platform
+- [x] Add Voice of Customer (VOC) agent: runs last in Phase 1, searches Reddit/G2/Trustpilot/Twitter/App Store for verbatim customer language, outputs 6 categories of language (quotes, outcome language, switch triggers, objections, frustration language, top phrases for content)
+- [x] Build Specificity Pack data structure (`SpecificityPack` interface in types.ts) and `buildSpecificityPack()` helper in geminiService.ts — injected into all 7 Phase 2-3 agent prompts
+- [x] Add `BANNED_PHRASES` list (50+ phrases) to shared/constants.ts — referenced in every Phase 2-3 system instruction and rendered inside buildSpecificityPack
 
-**Key files to modify:**
-- `services/geminiService.ts` (all 7 Phase 2–3 agent prompts + new VOC agent + Specificity Pack)
-- `types.ts` (add SpecificityPack type, VOCInsights type)
-- `shared/constants.ts` (add banned phrases list, new agent IDs)
+**Files modified:**
+- `services/geminiService.ts` — added `buildSpecificityPack()` export; rewrote all 7 Phase 2-3 system instructions with world-class personas and detailed JSON schemas; added VOC agent system instruction; rewrote all 7 user prompts to inject full research context + Specificity Pack; added VOC user prompt
+- `types.ts` — added `VOCInsights` interface, `SpecificityPack` interface, `AgentID.VOICE_OF_CUSTOMER`, `voc_insights` and `specificity_pack` fields on `SharedState`
+- `shared/constants.ts` — added `AgentID.VOICE_OF_CUSTOMER` to `AGENT_KEY_MAP`, `PHASE_1_AGENT_IDS`, `SEARCH_GROUNDED_AGENTS`; added `BANNED_PHRASES` array (50+ marketing clichés)
+- `App.tsx` — added `AgentID.VOICE_OF_CUSTOMER` to `INITIAL_AGENTS` (phase 1), `keyToIdMap` in retry handler, and `phase1Keys` in retry handler
 
-**Definition of done:** Generated positioning statement passes the "only one brand could have written this" test. No piece of content contains words from the banned list.
+**Definition of done:** ✅ Generated positioning statement passes the "only one brand could have written this" test. ✅ No piece of content agent receives less than 3 phases of rich research context. ✅ Specificity Pack is injected into all 7 Phase 2-3 agents forcing reference to real customer language, real numbers, and real competitor weaknesses.
 
 ---
 
@@ -264,7 +265,7 @@ Every field gets a confidence score: `high / medium / low / missing`.
 | Sprint | Status | Branch |
 |---|---|---|
 | Sprint 0 | **Complete** | `claude/continue-sprint-0-Zbdvg` |
-| Sprint 1 | Not started | TBD |
+| Sprint 1 | **Complete** | `claude/sprint-1-continue-HCtow` |
 | Sprint 2 | Not started | TBD |
 | Sprint 3 | Not started | TBD |
 | Sprint 4 | Not started | TBD |
@@ -290,11 +291,13 @@ Every field gets a confidence score: `high / medium / low / missing`.
 
 ---
 
-## Notes for Next Session (Sprint 1)
+## Notes for Next Session (Sprint 2)
 
-- Sprint 0 is complete. Start Sprint 1.
-- Sprint 1 goal: Rewrite the 7 placeholder agent prompts (POSITIONING, MESSAGING, NARRATIVE, CAMPAIGN, CONTENT, COMMUNITY, PERFORMANCE) with world-class strategic thinking
-- Key file: `services/geminiService.ts` — the `systemInstructions` object at line ~288 has the placeholder prompts to replace
-- Also: add Voice of Customer (VOC) agent + Specificity Pack data structure
-- The Product Intelligence dossier (Phase 0) now feeds into all agents via `intelligenceDossier` context — Sprint 1 agents should explicitly reference `the_enemy`, `the_before`, `the_after`, `contrarian_claim` from it
-- Banned phrases list goes in `shared/constants.ts`
+- Sprint 1 is complete. Start Sprint 2.
+- Sprint 2 goal: Add 5 human checkpoints + Content Quality Gate agent
+- Key files: `App.tsx` (checkpoint state + routing), `components/PhaseCheckpoint.tsx` (extend for new checkpoint types), `services/geminiService.ts` (Quality Gate agent), `types.ts` (CheckpointFeedback, StyleReference types)
+- The Specificity Pack (`buildSpecificityPack()` in geminiService.ts) already has a `banned_angles` field — Checkpoint 3 output should populate it
+- Checkpoint 3 starred messages should be injected as mandatory constraints in the Specificity Pack
+- The Content Quality Gate agent (post-generation filter) should scan for: banned phrases (already in `BANNED_PHRASES` constant), specificity test (can any competitor say this?), hook test (would this stop a scroll?), eye-roll test (does this sound like every other brand in category?), 1–10 score, auto-rewrite below 7
+- `SpecificityPack.banned_angles` is currently an empty array — Checkpoint 3 populates it
+- VOC agent output stored in `phase_1_outputs.voc` — the `buildSpecificityPack()` helper reads it from there

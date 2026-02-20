@@ -17,6 +17,8 @@ export const AGENT_KEY_MAP: Record<string, string> = {
   [AgentID.AUDIENCE_DISCOVERY]: 'audience',
   [AgentID.CHANNEL_INTEL]: 'channel',
   [AgentID.TREND_DETECTION]: 'trend',
+  /** Sprint 1: VOC agent output stored in Phase 1 outputs so Phase 2 agents can access it */
+  [AgentID.VOICE_OF_CUSTOMER]: 'voc',
   [AgentID.POSITIONING]: 'positioning',
   [AgentID.MESSAGING]: 'messaging',
   [AgentID.NARRATIVE]: 'narrative',
@@ -41,6 +43,8 @@ export const PHASE_1_AGENT_IDS = [
   AgentID.AUDIENCE_DISCOVERY,
   AgentID.CHANNEL_INTEL,
   AgentID.TREND_DETECTION,
+  /** Sprint 1: VOC agent runs last in Phase 1 so competitor/audience outputs are available as context */
+  AgentID.VOICE_OF_CUSTOMER,
 ] as const;
 
 export const PHASE_2_AGENT_IDS = [
@@ -67,6 +71,8 @@ export const SEARCH_GROUNDED_AGENTS = new Set([
   AgentID.COMPETITOR_ANALYSIS,
   AgentID.AUDIENCE_DISCOVERY,
   AgentID.TREND_DETECTION,
+  /** Sprint 1: VOC agent searches Reddit/G2/Trustpilot for real customer language */
+  AgentID.VOICE_OF_CUSTOMER,
 ]);
 
 // ============================================
@@ -84,6 +90,76 @@ export const PHASE_1_RATE_LIMIT_DELAY_MS = 5000;
 
 /** Maximum retry attempts for transient errors */
 export const MAX_RETRY_ATTEMPTS = 5;
+
+// ============================================
+// SPRINT 1 — CONTENT QUALITY CONSTANTS
+// ============================================
+
+/**
+ * Banned phrases that signal generic, cliché marketing copy.
+ * These are injected into every Phase 2-3 agent prompt as a hard prohibition.
+ * Any output containing these phrases must be rewritten before delivery.
+ */
+export const BANNED_PHRASES: string[] = [
+  // Generic value claims
+  'game-changer',
+  'game changer',
+  'revolutionary',
+  'world-class',
+  'best-in-class',
+  'cutting-edge',
+  'state-of-the-art',
+  'next-generation',
+  'next gen',
+  // Corporate buzzwords
+  'innovative solution',
+  'seamless experience',
+  'seamlessly',
+  'robust',
+  'leverage',
+  'synergy',
+  'synergize',
+  'holistic',
+  'holistic approach',
+  'paradigm shift',
+  'thought leadership',
+  'empower',
+  'transformative',
+  'disruptive',
+  // Empty promises
+  'unlock your potential',
+  'take your business to the next level',
+  'take it to the next level',
+  'move the needle',
+  'circle back',
+  'at the end of the day',
+  'in today\'s fast-paced world',
+  'in today\'s competitive landscape',
+  // Social media clichés
+  'excited to announce',
+  'thrilled to share',
+  'passionate about',
+  'we are excited',
+  'I am excited',
+  'happy to share',
+  'proud to announce',
+  // Vague superlatives
+  'best in class',
+  'industry-leading',
+  'industry leading',
+  'unmatched',
+  'unparalleled',
+  'unprecedented',
+  'game changing',
+  // Content clichés
+  'in conclusion',
+  'let\'s dive in',
+  'let\'s dive deep',
+  'dive into',
+  'unpack',
+  'double-click on',
+  'circle back to',
+];
 
 // ============================================
 // ENVIRONMENT HELPERS

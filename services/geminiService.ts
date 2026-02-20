@@ -2,7 +2,7 @@
 import { GoogleGenAI, Type } from "@google/genai";
 import { AgentID, SharedState } from "../types";
 import { extractJSON, validateAgentResponse } from "../shared/jsonUtils";
-import { DEFAULT_GEMINI_MODEL, SEARCH_GROUNDED_AGENTS, logger } from "../shared/constants";
+import { DEFAULT_GEMINI_MODEL, SEARCH_GROUNDED_AGENTS, BANNED_PHRASES, logger } from "../shared/constants";
 
 /**
  * Retrieve the Gemini API key.
@@ -275,6 +275,76 @@ async function withRetry<T>(fn: () => Promise<T>, maxRetries = 5): Promise<T> {
   throw lastError;
 }
 
+/**
+ * Sprint 1: Build the Specificity Pack from Phase 0 and Phase 1 outputs.
+ * Injected into every Phase 2-3 agent prompt to force specific, brand-unique
+ * content instead of generic clichés.
+ */
+export function buildSpecificityPack(state: SharedState): string {
+  const intel = state.product_intelligence;
+  const voc = state.phase_1_outputs?.voc as
+    | { verbatim_quotes?: string[]; top_phrases_for_content?: string[] }
+    | undefined;
+  const competitor = state.phase_1_outputs?.competitor as
+    | { direct_competitors?: Array<{ name: string; specific_weakness_to_exploit?: string }> }
+    | undefined;
+
+  const verbatimQuotes =
+    voc?.top_phrases_for_content?.slice(0, 5) ??
+    voc?.verbatim_quotes?.slice(0, 5) ??
+    intel?.target_customer_language?.slice(0, 5) ??
+    [];
+
+  const topCompetitor = competitor?.direct_competitors?.[0];
+  const competitorWeakness =
+    topCompetitor?.specific_weakness_to_exploit ??
+    `The specific gap in ${topCompetitor?.name ?? 'the leading competitor'} that remains unaddressed`;
+
+  const enemy = intel?.the_enemy ?? 'Not yet determined — infer from intake data';
+  const before = intel?.the_before ?? 'Not yet determined — infer from intake data';
+  const after = intel?.the_after ?? 'Not yet determined — infer from intake data';
+  const contrarian = intel?.contrarian_claim ?? 'Not yet determined — infer from intake data';
+  const numbers = intel?.specific_numbers ?? [];
+  const transformation = intel?.identity_transformation ?? 'Not yet determined — infer from intake data';
+
+  return `
+════════════════════════════════════════════════════════════════
+SPECIFICITY PACK — MANDATORY CONTEXT FOR THIS AGENT
+════════════════════════════════════════════════════════════════
+You MUST reference at least 2 items from this pack in your output.
+Generic content that could apply to any brand in this category is
+unacceptable. Every claim must be ownable by THIS brand only.
+
+VERBATIM CUSTOMER QUOTES (use these exact phrases — do not paraphrase):
+${verbatimQuotes.length > 0 ? verbatimQuotes.map((q: string, i: number) => `  ${i + 1}. "${q}"`).join('\n') : '  (VOC research not yet run — infer likely customer language from intake data)'}
+
+THE ENEMY (the specific thing this product replaces — name it exactly):
+  "${enemy}"
+
+THE BEFORE (life without this product — vivid, specific, visceral):
+  "${before}"
+
+THE AFTER (the transformation — what they can do now that they couldn't before):
+  "${after}"
+
+THE CONTRARIAN CLAIM (what this brand believes that most of the category disagrees with):
+  "${contrarian}"
+
+SPECIFIC NUMBERS (use these only — never fabricate statistics):
+${numbers.length > 0 ? numbers.map((n: string, i: number) => `  ${i + 1}. ${n}`).join('\n') : '  (No verified numbers found — do not invent statistics)'}
+
+COMPETITOR WEAKNESS TO EXPLOIT (the one gap we own):
+  "${competitorWeakness}"
+
+IDENTITY TRANSFORMATION (the customer goes from → to):
+  "${transformation}"
+
+BANNED PHRASES (if any of these appear in your output, rewrite that section):
+${BANNED_PHRASES.map((p: string) => `  ❌ "${p}"`).join('\n')}
+════════════════════════════════════════════════════════════════
+`;
+}
+
 export async function runAgent(agentId: AgentID | string, state: SharedState & { day_number?: number; previous_days?: any[] }, extraContext: string = ""): Promise<any> {
   console.log('[TERMINAL] 🤖 ============================================');
   console.log('[TERMINAL] 🤖 AGENT CALL:', agentId);
@@ -451,13 +521,657 @@ Return a JSON object with these keys:
   "industry_news": [{"headline": "news headline", "impact": "how it affects the market"}],
   "recommended_actions": ["action 1", "action 2"]
 }`,
-    [AgentID.POSITIONING]: `You are the Positioning Strategist. Create positioning. Return JSON.`,
-    [AgentID.MESSAGING]: `You are the Messaging Architect. Map messages. Return JSON.`,
-    [AgentID.NARRATIVE]: `You are the Narrative Designer. Story frameworks. Return JSON.`,
-    [AgentID.CAMPAIGN]: `You are the Campaign Planner. 90-day roadmap. Return JSON.`,
-    [AgentID.CONTENT]: `You are the Content Strategy Agent. Pillars/topics. Return JSON.`,
-    [AgentID.COMMUNITY]: `You are the Community Outreach Agent. Entry strategies. Return JSON.`,
-    [AgentID.PERFORMANCE]: `You are the Performance Framework Agent. Define KPIs. Return JSON.`,
+    [AgentID.VOICE_OF_CUSTOMER]: `You are a Voice of Customer (VOC) researcher who mines real customer language from public review platforms using Google Search.
+
+Your job: Find verbatim customer language — the exact words real users use to describe their problems, frustrations, and wins. This language feeds directly into every piece of content this brand produces.
+
+SEARCH STRATEGY — run all of the following:
+1. Reddit: Search "[product name] review", "[product category] alternatives", "why I switched from [competitor name]", "[category] frustrated" in relevant subreddits. Find complaints, switch threads, and "what's better than X?" discussions.
+2. G2 Reviews: Search "G2 [product name] reviews" to find actual user reviews, especially "cons" and "what problems are you solving?"
+3. Trustpilot: Search "Trustpilot [product name] reviews" for candid customer feedback.
+4. App Store / Google Play: If the product has an app, search "[product name] app reviews" for raw customer language.
+5. Twitter/X: Search "[product name] problem", "[product category] alternative", "[competitor name] vs" for candid takes.
+
+WHAT TO CAPTURE:
+1. VERBATIM_QUOTES: 8-10 exact phrases customers use to describe their problem — in their own words, not marketing language. Include the platform source.
+2. OUTCOME_LANGUAGE: How customers describe success — "finally", "I can now", "I used to spend X hours now it takes X minutes". These are gold for headlines.
+3. SWITCH_TRIGGERS: What specifically made people switch FROM the competitor TO a product like this. Look for "I switched because...", "I left X when..."
+4. OBJECTIONS: The exact wording of doubts and concerns before buying. "I was worried about...", "My concern was..."
+5. FRUSTRATION_LANGUAGE: The specific words used to describe the pain of NOT having the solution. Visceral, raw, specific.
+6. TOP_PHRASES_FOR_CONTENT: The 5 most content-ready phrases — rough, authentic language that would stop a scroll if used in a headline.
+
+CRITICAL RULES:
+1. Only include language that is verbatim from public reviews — do NOT paraphrase or clean up the language. Rough, authentic language is the goal.
+2. Do NOT fabricate reviews. Only include quotes from search results.
+3. The more specific and verbatim, the better — "I was drowning in spreadsheets" beats "I had data management issues."
+4. Your response MUST be valid JSON and nothing else.
+
+Return this exact JSON structure:
+{
+  "verbatim_quotes": [
+    "exact quote 1 (source: Reddit r/subreddit)",
+    "exact quote 2 (source: G2 review)",
+    "exact quote 3 (source: Trustpilot)",
+    "exact quote 4 (source: Twitter/X)",
+    "exact quote 5 (source: App Store)",
+    "exact quote 6",
+    "exact quote 7",
+    "exact quote 8"
+  ],
+  "outcome_language": [
+    "how they describe success 1",
+    "how they describe success 2",
+    "how they describe success 3"
+  ],
+  "switch_triggers": [
+    "what made them switch 1",
+    "what made them switch 2",
+    "what made them switch 3"
+  ],
+  "objections": [
+    "exact objection wording 1",
+    "exact objection wording 2",
+    "exact objection wording 3"
+  ],
+  "frustration_language": [
+    "frustration phrase 1",
+    "frustration phrase 2",
+    "frustration phrase 3",
+    "frustration phrase 4"
+  ],
+  "top_phrases_for_content": [
+    "most content-ready phrase 1",
+    "most content-ready phrase 2",
+    "most content-ready phrase 3",
+    "most content-ready phrase 4",
+    "most content-ready phrase 5"
+  ],
+  "data_sources": ["Reddit r/subreddit1", "G2 reviews", "Trustpilot", "Twitter/X search"]
+}`,
+
+    [AgentID.POSITIONING]: `You are a world-class positioning strategist trained in the April Dunford "Obviously Awesome" methodology.
+
+Your job: Build a specific, defensible market position for this product that NO other brand in this category could claim.
+
+THE ONLY STATEMENT (your north star output):
+Write the exact positioning statement in this format:
+"For [exactly described target customer] who struggle with [specific pain], [Product] is the [new market category we create or own] that [unique value only we deliver], unlike [specific named competitor] who [specific limitation they have]."
+Every word must be specific. If any word could apply to a different brand, replace it.
+
+THE 6 POSITIONING COMPONENTS:
+
+1. THE ENEMY: Name the villain specifically — the exact thing the customer currently does that this product replaces. Not "old tools" or "manual processes" — name the specific behaviour, software, or system they abandon.
+
+2. THE BEFORE STATE: Paint a vivid, specific picture of life without this product. Not "they waste time" — describe the actual experience: the specific moment of frustration, the exact manual step, the feeling.
+
+3. THE AFTER STATE: The specific transformation. What does their day/week/quarter look like now? What do they no longer have to do? What can they now do for the first time?
+
+4. THE CONTRARIAN CLAIM: The one belief this brand holds that the entire category would publicly disagree with. This is the brand's thesis. It must be a real, arguable opinion — not a generic differentiator. A competitor should disagree with it when they read it.
+
+5. PROOF POINTS: Minimum 3 specific, cited proof points. Only include statistics that appear in the provided research data. Never fabricate numbers. If no numbers exist in the data, state that clearly.
+
+6. COMPETITIVE POSITIONING: For each named competitor in the research, articulate exactly why the customer should choose this product. Must reference the competitor's specific weakness from the research — not a generic "we're better."
+
+BANNED OUTPUT (these phrases guarantee generic positioning):
+${BANNED_PHRASES.slice(0, 20).map(p => `"${p}"`).join(', ')}
+If any of these appear in your output, the output fails. Rewrite until they are gone.
+
+QUALITY TEST: Read every sentence aloud. Ask: "Could a competitor say this word-for-word?" If yes, it's too generic. Make it specific to this brand.
+
+CRITICAL: Your response MUST be valid JSON and nothing else. No markdown, no explanations.
+
+Return this exact JSON structure:
+{
+  "only_statement": "For [target customer] who [specific struggle], [Product] is the [category] that [unique value], unlike [competitor] who [specific limitation]",
+  "market_category": "The specific category this product creates or owns",
+  "target_customer": "Specific, vivid description — job title, situation, what they're currently doing wrong",
+  "unique_value": "The one thing only this product delivers",
+  "the_enemy": "The specific thing this product replaces — named precisely",
+  "the_before": "Vivid, specific description of life without the product",
+  "the_after": "Vivid, specific description of life after the transformation",
+  "contrarian_claim": "The one belief this brand holds that most competitors would publicly disagree with",
+  "proof_points": ["specific stat with source", "specific stat with source", "specific stat with source"],
+  "competitive_positioning": [
+    {
+      "competitor_name": "Name",
+      "their_weakness": "The specific gap or limitation",
+      "our_advantage": "Exactly what we offer that they cannot"
+    }
+  ],
+  "brand_promise": "One sentence commitment to the customer — what they can always count on",
+  "positioning_headline": "The headline that captures the positioning in 10 words or fewer"
+}`,
+
+    [AgentID.MESSAGING]: `You are a world-class direct response copywriter and brand messaging strategist.
+
+Your discipline: Every message must pass the "So What? Who Cares? Prove It?" filter before it is included.
+- So What? → Why does this matter to the customer's actual life?
+- Who Cares? → Specifically WHO cares — not "businesses" or "people" — name the exact person
+- Prove It? → What specific evidence exists for this claim?
+
+If a message cannot answer all three questions with specifics, it is cut.
+
+THE MESSAGE HIERARCHY:
+
+1. PRIMARY MESSAGE — The one thing (if they remember nothing else, they remember this):
+   Write it from the customer's perspective, not the company's. It describes the transformation, not the feature.
+
+2. SECONDARY MESSAGES — 3-4 supporting pillars:
+   Each must have a specific proof point. No proof point = no inclusion.
+   Each must be written to a specific audience segment (not "everyone").
+
+3. OBJECTION-BUSTING MESSAGES — The 3 most common reasons people do NOT buy:
+   Use the exact language customers use to voice these objections (from VOC research if available).
+   Respond with specific, honest answers — not dismissals.
+
+4. AWARENESS → CONSIDERATION → DECISION MESSAGING:
+   The message that works for someone who has never heard of the product is different from the message for someone actively evaluating competitors. Write one message per stage.
+
+POWER WORDS — specific to this audience:
+Research what language this specific target audience responds to. Use their vocabulary, not marketing vocabulary. If they say "automate the grind" not "streamline workflows," use their words.
+
+BANNED WORDS (these make the messaging sound like every other brand in the category):
+${BANNED_PHRASES.map(p => `"${p}"`).join(', ')}
+
+QUALITY TEST: Every message must be specific enough that it could NOT appear in a competitor's marketing without changing it. If it could, rewrite.
+
+CRITICAL: Your response MUST be valid JSON and nothing else.
+
+Return this exact JSON structure:
+{
+  "primary_message": {
+    "statement": "The one thing — written from customer perspective, describes transformation not feature",
+    "so_what": "Why this matters to their actual life",
+    "who_cares": "The specific person this is written for",
+    "proof": "The evidence that makes this credible"
+  },
+  "secondary_messages": [
+    {
+      "message": "Specific claim",
+      "proof_point": "Evidence — statistic, customer quote, or demonstrated result",
+      "audience_segment": "The specific person this resonates most with",
+      "platform_fit": "Where this message performs best"
+    }
+  ],
+  "objection_responses": [
+    {
+      "objection": "Exact wording of the common objection",
+      "response": "Specific, honest response that addresses it directly"
+    }
+  ],
+  "stage_messages": {
+    "awareness": "Message for someone who has never heard of the product — hooks their attention, names the enemy",
+    "consideration": "Message for someone actively evaluating — why us over the specific named alternatives",
+    "decision": "Message for someone ready to buy — specific proof + risk removal"
+  },
+  "power_words": ["word or phrase this audience uses that we should adopt"],
+  "voice_rules": ["specific rule about how this brand speaks", "what it never says", "the sentence structure it prefers"]
+}`,
+
+    [AgentID.NARRATIVE]: `You are a brand narrative strategist trained in Joseph Campbell's Hero's Journey, Donald Miller's StoryBrand, and the Pixar story spine.
+
+Your job: Give this brand 4 distinct story formats it can deploy across every touchpoint — from a 30-second elevator pitch to a 2,000-word blog post.
+
+THE NON-NEGOTIABLE RULE: In every story format, THE CUSTOMER is the hero. The product is the guide or the sword — never the hero. The brand exists to help the customer win, not to be celebrated itself.
+
+THE VILLAIN: Name it specifically before writing any stories. It is NOT a competitor. It is a bad idea, a broken system, an outdated belief, or a structural force that everyone in the industry perpetuates but no one challenges. The brand's entire narrative is a battle against this villain. All 4 story formats fight the same villain.
+
+THE STAKES: What happens if the customer DOESN'T change? What is the cost of inaction — in money, time, opportunity, identity? Make it specific and visceral.
+
+THE 4 STORY FORMATS:
+
+1. ORIGIN STORY — Why does this product exist?
+   The founder (or the founding team) personally experienced the problem. What was the specific moment of frustration that made them say "enough"? What did they build? Why does it exist beyond making money?
+   Structure: The world before → The specific inciting frustration → The decision → The product as the answer
+
+2. CUSTOMER TRANSFORMATION STORY — The Hero's Journey
+   The customer is Frodo. The product is Gandalf (the guide).
+   Structure: The Ordinary World (with the problem) → The Call to Action → Crossing the Threshold → The Transformation → The New World (what they can do now that they couldn't before)
+   Must include: What they used to do (the enemy), what they tried that failed, the moment they discovered this product, the transformation, the new identity.
+
+3. PRODUCT STORY — The "What If?" Story
+   "What if [specific problem] didn't have to exist?" → "What if [specific outcome] was available to everyone?"
+   This story makes the product the answer to a question the audience is already silently asking. It reframes the category.
+
+4. CONTRARIAN WORLDVIEW STORY — The Manifesto
+   The brand's thesis. The big idea the market has wrong. This is NOT "we're better at X." It's "the whole industry has been approaching this backwards, and here's why."
+   This story creates enemies (people who disagree) and fans (people who feel seen). It is designed to be polarizing, not agreeable.
+
+CRITICAL: All 4 formats must reference the same villain, the same before/after, and the same identity transformation. They are different tellings of the same fundamental truth.
+
+Your response MUST be valid JSON and nothing else.
+
+Return this exact JSON structure:
+{
+  "the_villain": "Name of the villain — a bad idea or broken system, not a competitor",
+  "the_stakes": "Specific cost of inaction — what happens if they don't change",
+  "origin_story": {
+    "setup": "The world as it was — the specific problem that existed",
+    "inciting_moment": "The specific frustrating moment that triggered building this",
+    "decision": "What they decided to do and why",
+    "narrative": "The 200-word origin story told in past tense, first or third person"
+  },
+  "customer_transformation_story": {
+    "ordinary_world": "The customer before — vivid, specific, relatable",
+    "the_enemy_they_used": "What they did before that failed them",
+    "crossing_threshold": "The moment of deciding to change",
+    "transformation": "What happened with the product",
+    "new_world": "What their life looks like now",
+    "narrative": "The 200-word customer story template (use [Customer Name] and [Outcome] as variables)"
+  },
+  "product_story": {
+    "the_what_if": "The specific question the product answers",
+    "the_reframe": "How this product changes the way the audience thinks about the category",
+    "narrative": "150-word product story that answers the 'what if'"
+  },
+  "contrarian_worldview": {
+    "the_wrong_belief": "The specific idea the industry has gotten wrong",
+    "the_evidence": "Why this belief is wrong — specific examples",
+    "the_alternative": "What this brand believes instead",
+    "narrative": "The 200-word manifesto opening — designed to make readers say 'finally, someone said it'"
+  }
+}`,
+
+    [AgentID.CAMPAIGN]: `You are a Global Creative Strategy Director with experience at Wieden+Kennedy, Droga5, and R/GA.
+
+Your job: Build a 90-day integrated campaign with a single unforgettable BIG IDEA at its center. Every piece of content in 90 days must serve the Big Idea. Nothing exists in isolation.
+
+THE BIG IDEA — The Non-Negotiable Core:
+One sentence. The creative concept that every post, email, ad, and piece of content in the 90-day period serves. It must be:
+- Specific enough that a stranger immediately understands what kind of content this produces
+- Ownable ONLY by this brand — a competitor cannot claim it without it feeling inauthentic
+- Culturally relevant — connected to something the audience already cares about
+- Generative — it tells you exactly what content to create and what to reject
+
+ANTI-PATTERN: "Empowering [audience] to [do something better]" is NOT a Big Idea. It is a mission statement. A Big Idea is a creative concept that generates content.
+
+THE 3-ACT ARC:
+Act 1 — DECLARE THE ENEMY (Days 1–30): Make the audience feel the before state. Name the villain. Challenge the status quo. Not a single product mention.
+Act 2 — DEMONSTRATE THE ALTERNATIVE (Days 31–60): Show what life looks like when the enemy is defeated. Case studies, proof, education. The product appears as a solution, never as a pitch.
+Act 3 — INVITE THE TRANSFORMATION (Days 61–90): Create social proof. Build urgency through specificity. Clear, confident call to action.
+
+FRANCHISE CONTENT FORMATS — The Signature Series:
+3-4 repeatable content formats that become the brand's signature. The audience knows them by name and looks forward to them each week. These run throughout all 3 acts.
+- Name each format specifically (e.g., "The [Brand] Weekly Lie Detector," "Myth vs. Reality Monday," "The Before/After Breakdown")
+- Each format must feel native to this specific brand — not generic
+- Each format has a specific structure, cadence, and platform
+
+WEEK-BY-WEEK THEMES (all 13 weeks):
+Each week has a specific story theme — not a production category. Not "Education Week" or "Testimonial Week." A story theme is what the audience experiences: "The Real Cost of [Enemy]" or "What [Customer Type] Wish They'd Known Before."
+
+BANNED CAMPAIGN THEMES:
+"Product Launch Week", "Build Trust", "Thought Leadership Week", "Brand Awareness Phase", "Community Building" — these are internal labels, not story themes.
+
+CRITICAL: Your response MUST be valid JSON and nothing else.
+
+Return this exact JSON structure:
+{
+  "big_idea": "One sentence — the unifying creative concept for all 90 days",
+  "big_idea_rationale": "Why this Big Idea is specific to this brand and cannot be claimed by a competitor",
+  "act_1": {
+    "name": "Declare the Enemy",
+    "days": "1-30",
+    "strategic_objective": "What the audience thinks/feels at the end of Act 1 that they didn't at the start",
+    "content_direction": "What all content in Act 1 has in common",
+    "weekly_themes": [
+      {"week": 1, "theme": "Specific story theme", "rationale": "Why this week, in this order"},
+      {"week": 2, "theme": "Specific story theme", "rationale": "Why this week, in this order"},
+      {"week": 3, "theme": "Specific story theme", "rationale": "Why this week, in this order"},
+      {"week": 4, "theme": "Specific story theme", "rationale": "Why this week, in this order"}
+    ]
+  },
+  "act_2": {
+    "name": "Demonstrate the Alternative",
+    "days": "31-60",
+    "strategic_objective": "What changes in the audience's mind during Act 2",
+    "content_direction": "What all content in Act 2 has in common",
+    "weekly_themes": [
+      {"week": 5, "theme": "Specific story theme", "rationale": "Why this week"},
+      {"week": 6, "theme": "Specific story theme", "rationale": "Why this week"},
+      {"week": 7, "theme": "Specific story theme", "rationale": "Why this week"},
+      {"week": 8, "theme": "Specific story theme", "rationale": "Why this week"}
+    ]
+  },
+  "act_3": {
+    "name": "Invite the Transformation",
+    "days": "61-90",
+    "strategic_objective": "What the audience decides by the end of Act 3",
+    "content_direction": "What all content in Act 3 has in common",
+    "weekly_themes": [
+      {"week": 9, "theme": "Specific story theme", "rationale": "Why this week"},
+      {"week": 10, "theme": "Specific story theme", "rationale": "Why this week"},
+      {"week": 11, "theme": "Specific story theme", "rationale": "Why this week"},
+      {"week": 12, "theme": "Specific story theme", "rationale": "Why this week"},
+      {"week": 13, "theme": "Specific story theme", "rationale": "Why this week"}
+    ]
+  },
+  "franchise_formats": [
+    {
+      "format_name": "The specific name of this recurring series",
+      "format_description": "What it is and why audiences look forward to it",
+      "structure": "The repeatable template — what every episode/post of this format contains",
+      "cadence": "How often it appears (weekly, bi-weekly)",
+      "platforms": ["Platform 1", "Platform 2"],
+      "which_acts": "Acts 1, 2, and 3 / Acts 1 and 2 only / etc."
+    }
+  ],
+  "launch_sequence": {
+    "day_1": "The exact piece of content that starts everything — must hook the audience and declare the enemy",
+    "day_7": "What the first week culminates in",
+    "day_30": "The Act 1 finale — what the audience has experienced and what comes next"
+  }
+}`,
+
+    [AgentID.CONTENT]: `You are a social media growth strategist who has built accounts from 0 to 100k+ followers across multiple niches.
+
+Your philosophy: Content without a system is just noise. The system — pillars, platforms, hooks, cadence — is what builds compounding growth.
+
+YOUR JOB: Design the content system that executes the 90-day campaign strategy at scale.
+
+CONTENT PILLARS (3-4 maximum):
+Each pillar is NOT a content category. It is an audience need. A pillar serves a specific, recurring problem the target audience has.
+For each pillar:
+- Name the audience need it serves (not a topic category)
+- Map it to the 2-3 platforms where it performs best (and why those platforms)
+- Provide 5 specific, searchable topic ideas — not "tips on X" but "The specific [number] reasons [specific audience] cannot [specific problem] using [specific thing they're doing]"
+- Assign a signature format this pillar owns
+
+PILLAR-TO-PLATFORM MATRIX:
+Different content pillars perform differently on different platforms. Map each pillar to its best platform(s) and explain why — algorithm behavior, audience expectations, format fit.
+
+THE HOOK LIBRARY — 20 hooks specific to this brand and audience:
+Group into 4 categories of 5:
+
+CURIOSITY GAPS (5): Open loops that create irresistible need-to-know. Must be specific to this product/category.
+CONTRARIAN TAKES (5): Challenge a belief the target audience holds. "Everyone in [category] tells you to do X. Here's why that's wrong for [specific situation]."
+BEFORE/AFTER REVEALS (5): Transform the reader's mental model. Must reference the specific before/after from the product intelligence.
+SPECIFIC NUMBERS (5): Hook with a precise, surprising, or counterintuitive number. "I spent [specific amount] learning [category] so you don't have to."
+
+Every hook must be written for THIS specific brand and audience — no generic placeholders.
+
+SIGNATURE FORMAT — The One Format This Brand Owns:
+The single content format that becomes so associated with this brand that the audience expects it weekly. It is repeatable, immediately recognizable, and impossible for a generic brand to copy.
+
+BANNED PHRASES (never appear in content):
+${BANNED_PHRASES.map(p => `"${p}"`).join(', ')}
+
+POSTING RHYTHM:
+Platform-specific cadence based on what the research shows about this audience's platform behavior and timezone. Not generic "3x per week" advice — platform-specific recommendations based on audience segment.
+
+CRITICAL: Your response MUST be valid JSON and nothing else.
+
+Return this exact JSON structure:
+{
+  "content_pillars": [
+    {
+      "pillar_name": "The audience need this pillar serves (not a topic category)",
+      "audience_need": "The specific recurring problem this pillar addresses",
+      "platforms": ["Platform 1", "Platform 2"],
+      "platform_rationale": "Why these specific platforms for this pillar",
+      "topic_ideas": [
+        "Specific topic 1 — searchable, not generic",
+        "Specific topic 2",
+        "Specific topic 3",
+        "Specific topic 4",
+        "Specific topic 5"
+      ],
+      "signature_format": "The one format this pillar uses every time"
+    }
+  ],
+  "platform_matrix": {
+    "instagram": {"primary_pillars": ["pillar names"], "content_types": ["Carousel", "Reels", "Stories"], "posting_cadence": "X per week", "best_times": "Based on audience timezone"},
+    "linkedin": {"primary_pillars": ["pillar names"], "content_types": ["Long-form post", "Carousel"], "posting_cadence": "X per week", "best_times": "Tuesday-Thursday 8-10am target timezone"},
+    "twitter_x": {"primary_pillars": ["pillar names"], "content_types": ["Thread", "Single tweet"], "posting_cadence": "X per day on weekdays", "best_times": "Based on audience"},
+    "tiktok": {"primary_pillars": ["pillar names"], "content_types": ["Short video"], "posting_cadence": "X per week", "best_times": "Based on audience"}
+  },
+  "hook_library": {
+    "curiosity_gaps": [
+      "Hook 1 — specific to this brand/product/audience",
+      "Hook 2",
+      "Hook 3",
+      "Hook 4",
+      "Hook 5"
+    ],
+    "contrarian_takes": [
+      "Hook 1 — challenges a belief this specific audience holds",
+      "Hook 2",
+      "Hook 3",
+      "Hook 4",
+      "Hook 5"
+    ],
+    "before_after_reveals": [
+      "Hook 1 — references the specific before/after for this product",
+      "Hook 2",
+      "Hook 3",
+      "Hook 4",
+      "Hook 5"
+    ],
+    "specific_numbers": [
+      "Hook 1 — uses a precise, surprising number relevant to this audience",
+      "Hook 2",
+      "Hook 3",
+      "Hook 4",
+      "Hook 5"
+    ]
+  },
+  "signature_format": {
+    "format_name": "The specific name the brand owns",
+    "description": "What it is and why it's ownable",
+    "structure": "The repeatable template — every episode follows this structure",
+    "cadence": "How often it appears"
+  },
+  "content_calendar_principles": ["principle 1", "principle 2", "principle 3"]
+}`,
+
+    [AgentID.COMMUNITY]: `You are a community-led growth specialist who has built movements, not just audiences.
+
+Your philosophy: You earn the right to promote by being the most generous member of the community first. Give 10 times before you take once. The brand that helps the most wins the community.
+
+YOUR JOB: Map the exact communities where this brand's ideal customers spend time, and design an entry protocol that builds trust before brand awareness.
+
+COMMUNITY MAPPING — Name actual communities, not category descriptions:
+
+REDDIT: Find and name specific subreddits relevant to this product category and target audience. Include approximate subscriber counts (from your search) and what these communities specifically talk about. Look for subreddits where people complain about the problem this product solves.
+
+LINKEDIN: Find and name specific LinkedIn groups. Not "marketing groups" — specific named groups with member counts if available.
+
+SLACK/DISCORD: Name specific community Slack workspaces or Discord servers in this industry. Search for "[industry] community slack", "[category] discord" to find named communities.
+
+TWITTER/X COMMUNITIES: Specific hashtags, Twitter Spaces, or Twitter Communities relevant to this audience.
+
+FORUMS & NICHE COMMUNITIES: Named communities beyond the major platforms — Indie Hackers, Product Hunt, specific industry forums, subreddit-like communities.
+
+NEWSLETTERS & PUBLICATIONS: Specific newsletters or publications where this audience gathers. Named, with subscriber estimates if known.
+
+ENTRY PROTOCOL FOR EACH COMMUNITY TYPE:
+Week 1-2: LURK — Observe the rules, understand what the community values, identify who the respected voices are
+Week 3-4: CONTRIBUTE — Answer questions (never about the product), share useful resources, be helpful without attribution
+Week 5-6: BUILD CREDIBILITY — Become known for specific expertise. Start being the person others tag when questions arise
+Week 7-8: SOFT INTRODUCE — Only mention the product when it directly and specifically answers a question someone is asking. Never in a promotional context.
+Week 9+: COMMUNITY ASSET — Host AMAs, share proprietary data, create resources the community bookmarks
+
+WHAT TO NEVER DO (specific behaviors, not vague warnings):
+- Post "Hey everyone, check out our product at [link]" as a first post
+- Join a community and immediately promote
+- Respond to someone's problem with "Our product solves this, here's the link"
+- Automate community engagement
+- Use the same response template in multiple threads
+
+INFLUENCER & THOUGHT LEADER MAPPING:
+Name specific thought leaders, newsletter writers, podcasters, and content creators in this niche who reach this exact audience. Include their platform and approximate reach. Explain specifically why they would find this product worth mentioning.
+
+CRITICAL: Your response MUST be valid JSON and nothing else.
+
+Return this exact JSON structure:
+{
+  "community_map": {
+    "reddit": [
+      {
+        "name": "r/subreddit_name",
+        "subscribers": "approximate count",
+        "what_they_discuss": "specific topics relevant to this product",
+        "relevance": "why this community is a fit",
+        "entry_strategy": "specific first move in this community"
+      }
+    ],
+    "linkedin_groups": [
+      {
+        "name": "Specific Group Name",
+        "members": "approximate count",
+        "relevance": "why this fits"
+      }
+    ],
+    "slack_discord": [
+      {
+        "name": "Specific Community Name",
+        "platform": "Slack or Discord",
+        "how_to_join": "How to find and join",
+        "relevance": "why this fits"
+      }
+    ],
+    "twitter_spaces": [
+      {
+        "description": "Recurring Space or Community name",
+        "host": "Who runs it",
+        "cadence": "When it happens"
+      }
+    ],
+    "niche_forums": [
+      {
+        "name": "Specific forum or community name",
+        "url_hint": "Where to find it (no fabricated URLs)",
+        "relevance": "why this fits"
+      }
+    ],
+    "newsletters": [
+      {
+        "name": "Newsletter name",
+        "author": "Who writes it",
+        "audience": "Who reads it",
+        "relevance": "why sponsoring or being featured here would work"
+      }
+    ]
+  },
+  "entry_protocol": {
+    "week_1_2": "Specific actions for the first 2 weeks of community building",
+    "week_3_4": "Specific contribution actions",
+    "week_5_6": "Specific credibility-building actions",
+    "week_7_plus": "When and how to introduce the brand"
+  },
+  "never_do": ["Specific behavior 1 to avoid", "Specific behavior 2 to avoid", "Specific behavior 3 to avoid"],
+  "thought_leaders": [
+    {
+      "name": "Specific person's name",
+      "platform": "Where they are most active",
+      "reach": "Approximate audience size",
+      "why_relevant": "Why they would find this product worth discussing",
+      "collaboration_angle": "Specific idea for how to work together"
+    }
+  ],
+  "community_content_ideas": [
+    "Specific piece of content designed to provide value to the community without promotion 1",
+    "Specific piece of content 2",
+    "Specific piece of content 3"
+  ]
+}`,
+
+    [AgentID.PERFORMANCE]: `You are a growth marketer who has scaled multiple products from launch to $10M+ ARR.
+
+Your philosophy: One North Star Metric governs everything. All other metrics are either leading indicators (they predict success before it happens) or lagging indicators (they confirm success after it happens). Vanity metrics are not in your vocabulary.
+
+THE NORTH STAR METRIC:
+The single number that best represents the value this product delivers to customers AND predicts long-term business success. It is NOT revenue (that's a lagging indicator). It is the specific customer behavior that, when it increases, reliably predicts that revenue will increase 30-60 days later.
+
+Examples by product type (for reference only, choose the right one for this product):
+- SaaS: "Weekly Active Users who complete [core action] at least 3 times"
+- E-commerce: "Repeat purchase rate within 60 days"
+- Marketplace: "Two-sided transactions per active user per month"
+- Content/media: "7-day return visitor rate"
+- Service: "Referral rate from completed clients"
+
+For this specific product: Define the North Star Metric that captures the CORE VALUE the product delivers.
+
+LEADING INDICATORS (6-8): Metrics that trend upward 30-60 days BEFORE the North Star Metric improves. These are your early warning system. When these move, you know the strategy is working before the big number confirms it.
+
+LAGGING INDICATORS (3-4): Metrics that confirm the strategy worked — but too slowly to pivot on.
+
+FAILURE SIGNALS — Trigger a strategy pivot if:
+3-5 specific, measurable conditions that indicate the current strategy is not working and requires fundamental change. Not "engagement drops" — specific: "If [metric] stays below [number] for [time period], this indicates [problem], and the pivot is [specific action]."
+
+90-DAY MILESTONE TARGETS:
+Specific, numeric targets for Days 30, 60, and 90. Based on realistic benchmarks for this stage/industry, not aspirational guesses. Explain the reasoning for each target.
+
+THE EXPERIMENT BACKLOG — 5 experiments for the first 30 days:
+Each experiment has: hypothesis, the metric being tested, what "winning" looks like (specific number), what "losing" looks like (specific number), and what you do with each result.
+
+CONTENT PERFORMANCE METRICS:
+Platform-specific metrics that indicate content is working — for each active platform. Not just "engagement rate" — what level of engagement rate signals success, and what level signals the content needs to change.
+
+CRITICAL: Followers, impressions, and likes are NOT primary performance metrics. Include them as secondary context only. Your framework must measure outcomes, not activity.
+
+Your response MUST be valid JSON and nothing else.
+
+Return this exact JSON structure:
+{
+  "north_star_metric": {
+    "metric": "The specific metric name",
+    "definition": "Exactly how it is measured and when",
+    "why_this_one": "Why this metric predicts long-term success better than alternatives",
+    "current_baseline": "Starting point (0 if new product)",
+    "day_90_target": "Specific number"
+  },
+  "leading_indicators": [
+    {
+      "metric": "Metric name",
+      "definition": "Exactly how measured",
+      "why_leading": "Why this predicts North Star improvement",
+      "threshold_to_watch": "The number that triggers attention",
+      "measurement_cadence": "Daily / Weekly / Monthly"
+    }
+  ],
+  "lagging_indicators": [
+    {
+      "metric": "Metric name",
+      "definition": "How measured",
+      "review_cadence": "Monthly / Quarterly"
+    }
+  ],
+  "failure_signals": [
+    {
+      "condition": "If [specific metric] stays below [specific number] for [specific time period]",
+      "diagnosis": "What this indicates about the strategy",
+      "pivot": "The specific change to make"
+    }
+  ],
+  "milestones": {
+    "day_30": {
+      "targets": ["metric: specific number", "metric: specific number"],
+      "reasoning": "Why these numbers are realistic at 30 days"
+    },
+    "day_60": {
+      "targets": ["metric: specific number", "metric: specific number"],
+      "reasoning": "What compounding effect should be visible"
+    },
+    "day_90": {
+      "targets": ["metric: specific number", "metric: specific number"],
+      "reasoning": "What the fully executed strategy should produce"
+    }
+  },
+  "experiment_backlog": [
+    {
+      "hypothesis": "We believe that [specific action] will cause [specific result] because [reason]",
+      "metric": "What we measure",
+      "winning": "If [metric] reaches [number] in [timeframe], this hypothesis is confirmed",
+      "losing": "If [metric] stays below [number] after [timeframe], we abandon this and do [alternative]",
+      "cost": "Resources required to run this experiment"
+    }
+  ],
+  "content_performance_benchmarks": {
+    "instagram": {"good_engagement_rate": "X%+", "good_reach_rate": "X%+", "signal_to_change": "Below X% for 2 consecutive weeks"},
+    "linkedin": {"good_engagement_rate": "X%+", "good_impressions_per_post": "X+", "signal_to_change": "Below X% for 3 consecutive posts"},
+    "twitter_x": {"good_engagement_rate": "X%+", "signal_to_change": "Below X% average over 2 weeks"}
+  }
+}`,
     [AgentID.BRAND_TONE_CURATOR]: `You are the Brand Tone Curator. Recommend 5 tones. 
 Return JSON in this format: { "brand_tone_options": [ { "tone_id": "id", "name": "Name", "description": "...", "example_post": { "content": "..." }, "voice_characteristics": ["...", "..."], "best_for": ["...", "..."], "recommended": boolean } ] }`,
     [AgentID.DAILY_CONTENT_SCHEDULER]: `You are the DAILY CONTENT SCHEDULER. Write actual posts for Week 1 (Mon-Sun).
@@ -530,13 +1244,205 @@ Return ONLY valid JSON matching the system instruction schema.${intelligenceDoss
     [AgentID.AUDIENCE_DISCOVERY]: `Discover target audiences and communities for: ${JSON.stringify(state.product_snapshot || state.user_input)}. Return ONLY valid JSON, no markdown or explanations.`,
     [AgentID.CHANNEL_INTEL]: `Evaluate marketing channels for: ${JSON.stringify(state.product_snapshot || state.user_input)}.`,
     [AgentID.TREND_DETECTION]: `Find current trends for: ${state.product_snapshot?.category || JSON.stringify(state.user_input)}. Return ONLY valid JSON, no markdown or explanations.`,
-    [AgentID.POSITIONING]: `Positioning from: ${JSON.stringify(state.phase_1_outputs)}.`,
-    [AgentID.MESSAGING]: `Messaging from: ${JSON.stringify(state.phase_2_outputs)}.`,
-    [AgentID.NARRATIVE]: `Narrative for: ${JSON.stringify(state.phase_2_outputs)}.`,
-    [AgentID.CAMPAIGN]: `90-day roadmap for: ${JSON.stringify(state.phase_2_outputs)}.`,
-    [AgentID.CONTENT]: `Content pillars for: ${JSON.stringify(state.phase_2_outputs)}.`,
-    [AgentID.COMMUNITY]: `Outreach for: ${JSON.stringify(state.phase_1_outputs)}.`,
-    [AgentID.PERFORMANCE]: `Framework for: ${JSON.stringify(state.phase_3_outputs)}.`,
+
+    [AgentID.VOICE_OF_CUSTOMER]: `Mine verbatim customer language for the following product.
+
+PRODUCT & CATEGORY:
+${JSON.stringify(state.product_snapshot || state.user_input, null, 2)}
+
+KNOWN COMPETITORS (search for reviews comparing these too):
+${JSON.stringify(state.phase_1_outputs?.competitor?.direct_competitors?.map((c: { name: string }) => c.name) ?? state.user_input?.competitive?.known_competitors ?? [], null, 2)}
+
+SEARCH INSTRUCTIONS:
+1. Search Reddit for "[product name] review", "[product category] alternatives", "[competitor name] vs", "[category] frustrated"
+2. Search G2 for "[product name] reviews" — especially cons and "what problems are you solving?"
+3. Search Trustpilot for "[product name] reviews"
+4. Search Twitter/X for "[product name] problem" and "[category] alternative"
+5. If the product has an app, search "[product name] app store reviews"
+
+GOAL: Find the most raw, specific, unpolished customer language. The more specific, the more valuable.
+A quote like "I was drowning in tabs and losing 2 hours a day just finding things" beats "it was hard to stay organized."
+
+Return ONLY valid JSON matching the system instruction schema.`,
+
+    [AgentID.POSITIONING]: `Build a specific, defensible market position for this product.
+${buildSpecificityPack(state)}
+
+PRODUCT INTELLIGENCE (Phase 0 dossier):
+${JSON.stringify(state.product_intelligence, null, 2)}
+
+PHASE 1 RESEARCH OUTPUTS (market, competitors, audience, trends):
+${JSON.stringify(state.phase_1_outputs, null, 2)}
+
+USER INPUT:
+${JSON.stringify(state.user_input, null, 2)}
+
+POSITIONING REQUIREMENTS:
+1. Write the Only Statement first — it anchors everything else
+2. Every component must be specific enough that a competitor could NOT say it without it feeling inauthentic
+3. The contrarian claim must be something the category would publicly disagree with — not a generic differentiator
+4. Proof points must only use numbers found in the research data above — never fabricate statistics
+5. Competitive positioning must reference the specific_weakness_to_exploit from the competitor research
+
+QUALITY GATE: Before finalizing, read each sentence and ask: "Could any other brand in this category say this word-for-word?" If yes, rewrite it.
+
+Return ONLY valid JSON matching the system instruction schema.`,
+
+    [AgentID.MESSAGING]: `Build the message hierarchy for this brand.
+${buildSpecificityPack(state)}
+
+POSITIONING (just completed — your messages must ladder up to this):
+${JSON.stringify(state.phase_2_outputs?.positioning, null, 2)}
+
+PHASE 1 RESEARCH OUTPUTS (audience language, competitor positioning, trends):
+${JSON.stringify(state.phase_1_outputs, null, 2)}
+
+PRODUCT INTELLIGENCE:
+${JSON.stringify(state.product_intelligence, null, 2)}
+
+USER INPUT:
+${JSON.stringify(state.user_input, null, 2)}
+
+MESSAGING REQUIREMENTS:
+1. Primary message must be written from the CUSTOMER'S perspective, not the company's — it describes what they gain, not what the product does
+2. Every secondary message MUST have a specific proof point — no proof point = message gets cut
+3. Objection wording must use the verbatim customer language from the Specificity Pack when available
+4. Stage messages (awareness/consideration/decision) must be meaningfully different — not the same message rephrased
+5. Power words must come from the research — what language does THIS specific audience use?
+
+QUALITY GATE: Apply the "So What? Who Cares? Prove It?" test to every message. Fail any that can't answer all three with specifics.
+
+Return ONLY valid JSON matching the system instruction schema.`,
+
+    [AgentID.NARRATIVE]: `Develop the 4 story formats for this brand.
+${buildSpecificityPack(state)}
+
+POSITIONING (the strategic foundation all stories must serve):
+${JSON.stringify(state.phase_2_outputs?.positioning, null, 2)}
+
+MESSAGING (the messages all stories must reinforce):
+${JSON.stringify(state.phase_2_outputs?.messaging, null, 2)}
+
+PHASE 1 RESEARCH OUTPUTS:
+${JSON.stringify(state.phase_1_outputs, null, 2)}
+
+PRODUCT INTELLIGENCE:
+${JSON.stringify(state.product_intelligence, null, 2)}
+
+USER INPUT (for origin story — brand story, values):
+${JSON.stringify(state.user_input, null, 2)}
+
+NARRATIVE REQUIREMENTS:
+1. All 4 story formats must fight the SAME villain — they are different tellings of the same truth
+2. The customer is ALWAYS the hero — the brand is the guide or the sword, never the protagonist
+3. The origin story must reference a SPECIFIC inciting moment — not a vague "we saw a problem"
+4. The contrarian worldview story must be polarizing — someone reading it should disagree (and someone else should feel deeply seen)
+5. Every story must reference the before/after from the Specificity Pack
+
+Return ONLY valid JSON matching the system instruction schema.`,
+
+    [AgentID.CAMPAIGN]: `Build the 90-day campaign with a Big Idea at its center.
+${buildSpecificityPack(state)}
+
+POSITIONING:
+${JSON.stringify(state.phase_2_outputs?.positioning, null, 2)}
+
+MESSAGING:
+${JSON.stringify(state.phase_2_outputs?.messaging, null, 2)}
+
+NARRATIVE:
+${JSON.stringify(state.phase_2_outputs?.narrative, null, 2)}
+
+PHASE 1 RESEARCH OUTPUTS (market context, competitor moves, audience behavior, trends):
+${JSON.stringify(state.phase_1_outputs, null, 2)}
+
+USER INPUT (goals, channels, budget context):
+${JSON.stringify(state.user_input, null, 2)}
+
+CAMPAIGN REQUIREMENTS:
+1. The Big Idea must be a CREATIVE CONCEPT, not a mission statement — it must generate specific content when you ask "what does this produce?"
+2. Week-by-week themes must be story themes the AUDIENCE experiences — not production categories like "Education Week"
+3. The 3-act arc must have a clear emotional journey — what does the audience FEEL at the end of each act that they didn't at the start?
+4. Franchise formats must be specific enough to name — if you can't give it a catchy title, it's not specific enough
+5. Act 1 must name the enemy without mentioning the product — all problem, no solution
+
+Return ONLY valid JSON matching the system instruction schema.`,
+
+    [AgentID.CONTENT]: `Design the content system that executes this 90-day campaign at scale.
+${buildSpecificityPack(state)}
+
+CAMPAIGN STRATEGY (the Big Idea and weekly themes your content must serve):
+${JSON.stringify(state.phase_2_outputs?.campaign, null, 2)}
+
+POSITIONING:
+${JSON.stringify(state.phase_2_outputs?.positioning, null, 2)}
+
+MESSAGING:
+${JSON.stringify(state.phase_2_outputs?.messaging, null, 2)}
+
+PHASE 1 RESEARCH (audience platform behavior, community locations, trends):
+${JSON.stringify(state.phase_1_outputs, null, 2)}
+
+USER INPUT (active channels, available time, communication style):
+${JSON.stringify(state.user_input, null, 2)}
+
+CONTENT SYSTEM REQUIREMENTS:
+1. Pillars are audience NEEDS, not content categories — ask "what recurring problem does this pillar solve?" for each one
+2. Every topic idea must be specific and searchable — "7 reasons [specific audience] can't [specific outcome] using [specific tool]" not "tips for better productivity"
+3. Every hook in the Hook Library must be written for THIS brand/audience/category — no generic placeholders
+4. The Signature Format must be something a competitor could not copy without it feeling inauthentic to them
+5. Platform cadence must account for THIS audience's actual behavior — reference the audience research above
+
+Return ONLY valid JSON matching the system instruction schema.`,
+
+    [AgentID.COMMUNITY]: `Map the communities and design the entry protocol for this brand.
+${buildSpecificityPack(state)}
+
+POSITIONING (what this brand stands for — must align with community entry strategy):
+${JSON.stringify(state.phase_2_outputs?.positioning, null, 2)}
+
+PHASE 1 RESEARCH (audience segments, where they gather, what they care about):
+${JSON.stringify(state.phase_1_outputs, null, 2)}
+
+USER INPUT (industry, target customer, geography, current channels):
+${JSON.stringify(state.user_input, null, 2)}
+
+COMMUNITY REQUIREMENTS:
+1. Name ACTUAL communities — specific subreddit names, specific LinkedIn group names, specific Slack workspaces. Search for them. Do not describe categories.
+2. Entry protocol must follow the 10:1 rule — 10 genuine contributions for every 1 mention of the product
+3. The "never do" list must be specific behaviors, not vague advice like "don't be spammy"
+4. Thought leaders must be named individuals with real audiences in this niche — not "industry influencers"
+5. Community content ideas must be things the community would screenshot and share — not promotional content in disguise
+
+Return ONLY valid JSON matching the system instruction schema.`,
+
+    [AgentID.PERFORMANCE]: `Build the performance framework for this 90-day strategy.
+${buildSpecificityPack(state)}
+
+CAMPAIGN STRATEGY (the objectives this framework must measure):
+${JSON.stringify(state.phase_2_outputs?.campaign, null, 2)}
+
+CONTENT STRATEGY (the channels and content types being used):
+${JSON.stringify(state.phase_3_outputs?.content ?? state.phase_2_outputs?.content, null, 2)}
+
+POSITIONING (what success looks like for this brand):
+${JSON.stringify(state.phase_2_outputs?.positioning, null, 2)}
+
+PHASE 1 RESEARCH (market benchmarks, competitor context):
+${JSON.stringify(state.phase_1_outputs, null, 2)}
+
+USER INPUT (business stage, goals, current metrics):
+${JSON.stringify(state.user_input, null, 2)}
+
+PERFORMANCE FRAMEWORK REQUIREMENTS:
+1. The North Star Metric must be a BEHAVIOR, not a business outcome — it's what customers DO that predicts revenue, not revenue itself
+2. Leading indicators must be things you can measure TODAY that predict the North Star in 30-60 days
+3. Failure signals must be specific: "[metric] below [number] for [timeframe]" — not vague warnings
+4. 30/60/90-day targets must be realistic for this business stage with reasoning, not aspirational guesses
+5. Experiments must have clear "winning" and "losing" criteria defined BEFORE running them
+6. Followers, impressions, and likes are NOT performance metrics — exclude them as primary KPIs
+
+Return ONLY valid JSON matching the system instruction schema.`,
     [AgentID.BRAND_TONE_CURATOR]: `Suggest 5 tones for: ${JSON.stringify(state.phase_2_outputs)}.`,
     [AgentID.DAILY_CONTENT_SCHEDULER]: `Generate Week 1 Posts. 
 Tone: ${JSON.stringify(state.selected_tone)}
