@@ -137,27 +137,32 @@ Every field gets a confidence score: `high / medium / low / missing`.
 
 ## Sprint Map
 
-### Sprint 0 — Research Infrastructure (START HERE FIRST)
+### Sprint 0 — Research Infrastructure ✅ COMPLETE
 **Goal:** Fix the broken foundation. Nothing else matters until research is reliable.
 
 **Tasks:**
-- [ ] Diagnose why `/api/scrape-website.ts` is failing (SSRF over-blocking? timeouts? bot protection?)
-- [ ] Implement 4-layer scraping strategy with fallbacks
-- [ ] Add structured output schema to scraper (not raw HTML)
-- [ ] Add confidence scoring to scraped fields
-- [ ] Build Product Intelligence Phase 0 (synthesizes scrape + intake + social + press)
-- [ ] Fix competitor verification: add citation requirement + two-pass verification
-- [ ] Add UI trust indicators for unverified competitor data
-- [ ] Redesign intake form: Stage 1 = 3 fields only, Stage 2 = AI pre-filled corrections
-- [ ] Add silent failure detection: if scrape returns empty, surface it to user immediately
+- [x] Diagnose why `/api/scrape-website.ts` is failing — root causes: single-attempt fetch with bot-blocker UA, regex HTML parsing, no fallbacks, CORS origin check returning empty string silently blocking calls
+- [x] Implement 4-layer scraping strategy with fallbacks (Layer 1: direct fetch with Chrome UA → Layer 2: Googlebot UA retry → Layer 3: metadata-only → Layer 4: failure flag + manual paste UI)
+- [x] Add structured output schema to scraper: product_name, tagline, headline, key_features, pricing_model, target_customer_language, value_propositions, social_proof, brand_voice, social_media_handles, blog_topics, CTAs
+- [x] Add confidence scoring to scraped fields (high / medium / low / missing on every field)
+- [x] Build Product Intelligence Phase 0 agent (synthesizes scrape + intake → client dossier with the_enemy, the_before, the_after, contrarian_claim, specific_numbers, identity_transformation)
+- [x] Fix competitor verification: added citation requirement (website_url field required) + two-pass verification (Pass 1 discovery via scoped searches, Pass 2 URL verification) + unverified flag
+- [x] Add UI trust indicators for unverified competitor data in PhaseReports.tsx (green "Verified" / amber "AI-Inferred" badges, gap-to-exploit highlight, warning banner)
+- [x] Redesign intake form: Stage 1 = 3 fields (URL, one-line description, primary customer) with instant launch, Stage 2 = full 8-step detailed form via "Refine details first" link
+- [x] Add silent failure detection: isSilentFailure() check in secureWebsiteScraperService.ts; Layer 4 surfaces manual-paste textarea in WebsiteScrapingResults.tsx
 
-**Key files to modify:**
-- `/api/scrape-website.ts` (scraping logic)
-- `services/geminiService.ts` (competitor agent, add Phase 0 Product Intelligence agent)
-- `components/InputForm.tsx` (intake form redesign)
-- `types.ts` (add ProductIntelligence type, confidence scoring types)
+**Files modified:**
+- `/api/scrape-website.ts` — full rewrite with 4-layer strategy, structured output, confidence scoring, social proof extraction, CTA extraction, social handle extraction, pricing detection
+- `services/secureWebsiteScraperService.ts` — updated interface, confidence logging, silent failure detection, `formatScrapedDataForAI` now uses structured confidence-scored fields
+- `services/websiteScraperService.ts` — re-exports unchanged (backward compatible)
+- `services/geminiService.ts` — added PRODUCT_INTELLIGENCE agent (Phase 0) with full dossier schema; rewrote COMPETITOR_ANALYSIS agent with two-pass verification + citation URL requirement; added `scraperContext` and `intelligenceDossier` context injection into all agent prompts
+- `shared/constants.ts` — added PRODUCT_INTELLIGENCE to AGENT_KEY_MAP, SEARCH_GROUNDED_AGENTS, and AGENT_KEY_MAP
+- `components/InputForm.tsx` — Stage 1 (3-field quick start) + Stage 2 (existing 8-step form) with progressive disclosure; `handleStage1Submit` generates sensible defaults for unfilled fields
+- `components/PhaseReports.tsx` — `renderCompetitorData()` with verified/unverified trust badges, gap-to-exploit section, verification note; wired into agent card rendering for `competitor` key
+- `components/WebsiteScrapingResults.tsx` — rewritten to display new confidence-scored structured fields; manual-paste fallback UI; scrape method indicator; confidence badges; fixed broken `content.images` reference
+- `types.ts` — added `ConfidenceLevel`, `ScrapeMethod`, `ScoredField<T>`, `ScrapedWebsiteData` (new structured interface replacing old one), `ProductIntelligenceData`, `VerifiedCompetitor`, `VerifiedCompetitorAnalysis`; updated `SharedState` with `scraped_website_data` and `product_intelligence` fields; added `AgentID.PRODUCT_INTELLIGENCE`
 
-**Definition of done:** Scraper returns structured, confidence-scored output for any public website. Competitor data always includes citation URLs. Intake form shows value to user within 60 seconds.
+**Definition of done:** ✅ Scraper returns structured, confidence-scored output for any public website. ✅ Competitor data always includes citation URLs with verified/unverified flags. ✅ Intake form shows value to user within 60 seconds (Stage 1 = 3 fields).
 
 ---
 
@@ -258,7 +263,7 @@ Every field gets a confidence score: `high / medium / low / missing`.
 
 | Sprint | Status | Branch |
 |---|---|---|
-| Sprint 0 | Not started | `claude/analyze-app-value-3xBH2` |
+| Sprint 0 | **Complete** | `claude/continue-sprint-0-Zbdvg` |
 | Sprint 1 | Not started | TBD |
 | Sprint 2 | Not started | TBD |
 | Sprint 3 | Not started | TBD |
@@ -285,9 +290,11 @@ Every field gets a confidence score: `high / medium / low / missing`.
 
 ---
 
-## Notes for Next Session
+## Notes for Next Session (Sprint 1)
 
-- Sprint 0 is the starting point
-- First task: diagnose `/api/scrape-website.ts` — run it against a test URL and check what's actually being returned
-- Second task: diagnose competitor agent — check if Google Search grounding is actually activating
-- The intake form lives in `components/InputForm.tsx` (40KB) — the Stage 1 redesign strips it down to 3 fields but preserves all existing fields for Stage 2
+- Sprint 0 is complete. Start Sprint 1.
+- Sprint 1 goal: Rewrite the 7 placeholder agent prompts (POSITIONING, MESSAGING, NARRATIVE, CAMPAIGN, CONTENT, COMMUNITY, PERFORMANCE) with world-class strategic thinking
+- Key file: `services/geminiService.ts` — the `systemInstructions` object at line ~288 has the placeholder prompts to replace
+- Also: add Voice of Customer (VOC) agent + Specificity Pack data structure
+- The Product Intelligence dossier (Phase 0) now feeds into all agents via `intelligenceDossier` context — Sprint 1 agents should explicitly reference `the_enemy`, `the_before`, `the_after`, `contrarian_claim` from it
+- Banned phrases list goes in `shared/constants.ts`

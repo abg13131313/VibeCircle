@@ -1,216 +1,251 @@
 /**
- * Secure Website Scraper Service
- * Uses backend API instead of public CORS proxies
+ * Secure Website Scraper Service — Sprint 0 Overhaul
+ *
+ * Delegates scraping to the backend API (/api/scrape-website).
+ * The backend now uses a 4-layer strategy with structured output and
+ * confidence scoring on every field.
+ *
+ * When scraping fails (scrape_method === 'failed'), the caller should
+ * surface a text area so the user can paste their homepage copy.
+ * Pass the pasted text back via scrapeWebsiteWithPaste().
  */
 
-export interface ScrapedWebsiteData {
-  success: boolean;
-  url: string;
-  metadata: {
-    title?: string;
-    description?: string;
-    keywords?: string[];
-    og_title?: string;
-    og_description?: string;
-    og_image?: string;
-  };
-  content: {
-    headings: {
-      h1: string[];
-      h2: string[];
-      h3: string[];
-    };
-    paragraphs: string[];
-    links: {
-      internal: string[];
-      external: string[];
-    };
-  };
-  structure: {
-    hasNav: boolean;
-    hasFooter: boolean;
-    hasBlog: boolean;
-    hasProducts: boolean;
-    hasPricing: boolean;
-    hasAbout: boolean;
-    hasContact: boolean;
-  };
-  extracted_info: {
-    product_features: string[];
-    value_propositions: string[];
-    target_audience_hints: string[];
-    company_mission?: string;
-    unique_selling_points: string[];
-  };
-  error?: string;
-  warning?: string;
-}
+import type { ScrapedWebsiteData, ConfidenceLevel } from '../types';
 
-const API_BASE_URL = process.env.NODE_ENV === 'production'
+// Re-export the type so consumers don't need to import from types directly
+export type { ScrapedWebsiteData };
+
+const API_BASE_URL = import.meta.env?.MODE === 'production'
   ? '/api'
-  : 'http://localhost:3000/api';
+  : (typeof process !== 'undefined' && process.env?.VITE_API_BASE_URL)
+    ? process.env.VITE_API_BASE_URL
+    : 'http://localhost:3000/api';
 
-/**
- * Scrape website using secure backend API
- * No more public CORS proxies - all done server-side
- */
+// ──────────────────────────────────────────────
+// PRIMARY SCRAPING CALL
+// ──────────────────────────────────────────────
+
 export async function scrapeWebsiteSecure(url: string): Promise<ScrapedWebsiteData> {
-  console.log('🌐 Starting secure website scraping for:', url);
+  console.log('[scraper] Starting secure scrape for:', url);
 
   if (!url || url.trim() === '') {
-    return createEmptyResult(url, 'No URL provided');
+    return buildEmptyResult(url, 'No URL provided');
   }
 
   try {
     const response = await fetch(`${API_BASE_URL}/scrape-website`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ url: url.trim() })
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: url.trim() }),
     });
 
     if (!response.ok) {
-      const errorData = await response.json();
+      const errorData = await response.json().catch(() => ({}));
       throw new Error(errorData.error || `HTTP ${response.status}`);
     }
 
-    const data = await response.json();
+    const data: ScrapedWebsiteData = await response.json();
+
+    // Detect silent failure: success=true but all fields missing
+    if (data.success && isSilentFailure(data)) {
+      console.warn('[scraper] Silent failure detected — all fields empty despite success=true');
+      data.warning = [data.warning, 'No meaningful content was extracted. Please paste your homepage copy below.']
+        .filter(Boolean).join(' ');
+      data.requires_manual_input = true;
+    }
 
     if (data.success) {
-      console.log('✅ Website scraping completed successfully');
-      console.log('📊 Extracted:', {
-        features: data.extracted_info.product_features.length,
-        valueProps: data.extracted_info.value_propositions.length,
-        usps: data.extracted_info.unique_selling_points.length
-      });
+      console.log('[scraper] Scrape completed via method:', data.scrape_method);
+      logConfidenceSummary(data);
     } else {
-      console.warn('⚠️ Scraping failed:', data.error);
+      console.warn('[scraper] Scrape failed:', data.error);
     }
 
     return data;
 
   } catch (error) {
-    console.error('❌ Secure website scraping failed:', error);
-    return createEmptyResult(
-      url,
-      `Scraping failed: ${error instanceof Error ? error.message : 'Unknown error'}`
-    );
+    const msg = error instanceof Error ? error.message : 'Unknown error';
+    console.error('[scraper] Fetch failed:', msg);
+    return buildEmptyResult(url, `Scraping failed: ${msg}`);
   }
 }
 
-/**
- * Create empty result with error
- */
-function createEmptyResult(url: string, message: string): ScrapedWebsiteData {
+// ──────────────────────────────────────────────
+// SILENT FAILURE DETECTION
+// ──────────────────────────────────────────────
+
+function isSilentFailure(data: ScrapedWebsiteData): boolean {
+  if (!data.success) return false;
+  const fields = [
+    data.product_name?.value,
+    data.tagline?.value,
+    data.headline?.value,
+  ];
+  const hasAnyField = fields.some(f => typeof f === 'string' && f.length > 2);
+  const hasAnyContent =
+    (data.key_features?.value?.length ?? 0) > 0 ||
+    (data.value_propositions?.value?.length ?? 0) > 0 ||
+    (data.content?.paragraphs?.length ?? 0) > 0;
+  return !hasAnyField && !hasAnyContent;
+}
+
+// ──────────────────────────────────────────────
+// CONFIDENCE SUMMARY LOGGING
+// ──────────────────────────────────────────────
+
+function logConfidenceSummary(data: ScrapedWebsiteData): void {
+  const fields: Array<[string, ConfidenceLevel | undefined]> = [
+    ['product_name', data.product_name?.confidence],
+    ['tagline', data.tagline?.confidence],
+    ['headline', data.headline?.confidence],
+    ['key_features', data.key_features?.confidence],
+    ['pricing_model', data.pricing_model?.confidence],
+    ['value_propositions', data.value_propositions?.confidence],
+    ['social_proof', data.social_proof?.confidence],
+    ['ctas', data.ctas?.confidence],
+  ];
+  const high = fields.filter(([, c]) => c === 'high').map(([n]) => n);
+  const missing = fields.filter(([, c]) => c === 'missing').map(([n]) => n);
+  console.log('[scraper] High confidence fields:', high);
+  if (missing.length) console.warn('[scraper] Missing fields:', missing);
+}
+
+// ──────────────────────────────────────────────
+// EMPTY RESULT BUILDER
+// ──────────────────────────────────────────────
+
+function buildEmptyResult(url: string, message: string): ScrapedWebsiteData {
+  const missing = <T>(v: T) => ({ value: v, confidence: 'missing' as ConfidenceLevel });
   return {
     success: false,
-    url: url,
+    url,
+    scrape_method: 'failed',
+    requires_manual_input: true,
+    product_name: missing(''),
+    tagline: missing(''),
+    headline: missing(''),
+    key_features: missing([]),
+    pricing_model: missing(''),
+    target_customer_language: missing([]),
+    value_propositions: missing([]),
+    social_proof: missing({ testimonials: [], logos: [], numbers: [] }),
+    brand_voice: missing(''),
+    social_media_handles: missing({}),
+    blog_topics: missing([]),
+    ctas: missing([]),
     metadata: {},
-    content: {
-      headings: { h1: [], h2: [], h3: [] },
-      paragraphs: [],
-      links: { internal: [], external: [] }
-    },
-    structure: {
-      hasNav: false,
-      hasFooter: false,
-      hasBlog: false,
-      hasProducts: false,
-      hasPricing: false,
-      hasAbout: false,
-      hasContact: false
-    },
-    extracted_info: {
-      product_features: [],
-      value_propositions: [],
-      target_audience_hints: [],
-      unique_selling_points: []
-    },
+    content: { headings: { h1: [], h2: [], h3: [] }, paragraphs: [], links: { internal: [], external: [] } },
+    structure: { hasNav: false, hasFooter: false, hasBlog: false, hasProducts: false, hasPricing: false, hasAbout: false, hasContact: false },
+    extracted_info: { product_features: [], value_propositions: [], target_audience_hints: [], unique_selling_points: [] },
     error: message,
-    warning: 'Website content could not be scraped. AI will use manual input only.'
+    warning: 'Website content could not be scraped. Please paste your homepage copy below so the AI can use real content.',
   };
 }
 
-/**
- * Format scraped data for AI consumption
- */
+// ──────────────────────────────────────────────
+// FORMAT FOR AI CONSUMPTION (upgraded)
+// ──────────────────────────────────────────────
+
 export function formatScrapedDataForAI(scraped: ScrapedWebsiteData): string {
-  if (!scraped.success) {
-    return `⚠️ Website scraping failed: ${scraped.error}\nAI will use manual input only.`;
+  if (!scraped || (!scraped.success && !scraped.manual_paste)) {
+    return `WEBSITE SCRAPING STATUS: Failed\nReason: ${scraped?.error || 'No data'}\nAI must rely on manual intake form data only.`;
   }
 
-  const parts: string[] = [];
+  const conf = (level: ConfidenceLevel | undefined) => {
+    if (!level || level === 'missing') return '[MISSING]';
+    return `[${level.toUpperCase()}]`;
+  };
 
-  parts.push('=== SCRAPED WEBSITE CONTENT ===');
+  const parts: string[] = ['=== PRODUCT INTELLIGENCE DOSSIER ===', ''];
+
+  // Scrape method
+  parts.push(`Scrape method: ${scraped.scrape_method || 'unknown'}`);
+  if (scraped.requires_manual_input) parts.push('NOTE: Manual input required for complete picture.');
   parts.push('');
 
-  // Metadata
-  if (scraped.metadata.title) {
-    parts.push(`Website Title: ${scraped.metadata.title}`);
-  }
-  if (scraped.metadata.description) {
-    parts.push(`Meta Description: ${scraped.metadata.description}`);
-  }
-
-  // Main headings
-  if (scraped.content.headings.h1.length > 0) {
-    parts.push('');
-    parts.push('Main Headlines (H1):');
-    scraped.content.headings.h1.forEach(h => parts.push(`  • ${h}`));
-  }
-
-  // Key sections
-  if (scraped.content.headings.h2.length > 0) {
-    parts.push('');
-    parts.push('Key Sections (H2):');
-    scraped.content.headings.h2.slice(0, 8).forEach(h => parts.push(`  • ${h}`));
-  }
-
-  // Extracted intelligence
-  parts.push('');
-  parts.push('=== EXTRACTED INSIGHTS ===');
+  // Core identity
+  parts.push('--- CORE IDENTITY ---');
+  if (scraped.product_name?.value) parts.push(`Product Name ${conf(scraped.product_name.confidence)}: ${scraped.product_name.value}`);
+  if (scraped.tagline?.value) parts.push(`Tagline ${conf(scraped.tagline.confidence)}: ${scraped.tagline.value}`);
+  if (scraped.headline?.value) parts.push(`Primary Headline ${conf(scraped.headline.confidence)}: ${scraped.headline.value}`);
+  // Legacy metadata fallback
+  if (!scraped.tagline?.value && scraped.metadata?.description) parts.push(`Meta Description: ${scraped.metadata.description}`);
   parts.push('');
 
-  if (scraped.extracted_info.product_features.length > 0) {
-    parts.push('Product Features:');
-    scraped.extracted_info.product_features.forEach(f => parts.push(`  • ${f}`));
+  // Key features
+  if (scraped.key_features?.value?.length) {
+    parts.push(`--- KEY FEATURES ${conf(scraped.key_features.confidence)} ---`);
+    scraped.key_features.value.forEach(f => parts.push(`  • ${f}`));
     parts.push('');
   }
 
-  if (scraped.extracted_info.value_propositions.length > 0) {
-    parts.push('Value Propositions:');
-    scraped.extracted_info.value_propositions.forEach(v => parts.push(`  • ${v}`));
+  // Pricing
+  if (scraped.pricing_model?.value) {
+    parts.push(`--- PRICING MODEL ${conf(scraped.pricing_model.confidence)} ---`);
+    parts.push(`  ${scraped.pricing_model.value}`);
     parts.push('');
   }
 
-  if (scraped.extracted_info.unique_selling_points.length > 0) {
-    parts.push('Unique Selling Points:');
-    scraped.extracted_info.unique_selling_points.forEach(u => parts.push(`  • ${u}`));
+  // Value propositions
+  if (scraped.value_propositions?.value?.length) {
+    parts.push(`--- VALUE PROPOSITIONS ${conf(scraped.value_propositions.confidence)} ---`);
+    scraped.value_propositions.value.forEach(v => parts.push(`  • ${v}`));
     parts.push('');
   }
 
-  if (scraped.extracted_info.company_mission) {
-    parts.push(`Company Mission: ${scraped.extracted_info.company_mission}`);
+  // Target customer language
+  if (scraped.target_customer_language?.value?.length) {
+    parts.push(`--- TARGET CUSTOMER LANGUAGE ${conf(scraped.target_customer_language.confidence)} ---`);
+    scraped.target_customer_language.value.forEach(t => parts.push(`  • ${t}`));
     parts.push('');
   }
 
-  if (scraped.extracted_info.target_audience_hints.length > 0) {
-    parts.push('Target Audience Hints:');
-    scraped.extracted_info.target_audience_hints.forEach(t => parts.push(`  • ${t}`));
+  // Social proof
+  const sp = scraped.social_proof?.value;
+  if (sp && (sp.testimonials.length || sp.numbers.length)) {
+    parts.push(`--- SOCIAL PROOF ${conf(scraped.social_proof.confidence)} ---`);
+    sp.testimonials.forEach(t => parts.push(`  Quote: "${t}"`));
+    sp.numbers.forEach(n => parts.push(`  Stat: ${n}`));
+    if (sp.logos.length) parts.push(`  Logos/Partners: ${sp.logos.join(', ')}`);
     parts.push('');
   }
 
-  // Site structure
-  parts.push('Website Structure:');
-  Object.entries(scraped.structure).forEach(([key, value]) => {
-    if (value) {
-      parts.push(`  ✓ Has ${key.replace('has', '').toLowerCase()}`);
-    }
-  });
+  // Brand voice
+  if (scraped.brand_voice?.value) {
+    parts.push(`--- BRAND VOICE ${conf(scraped.brand_voice.confidence)} ---`);
+    parts.push(`  ${scraped.brand_voice.value}`);
+    parts.push('');
+  }
 
-  parts.push('');
-  parts.push('=== END SCRAPED CONTENT ===');
+  // Social handles
+  const handles = scraped.social_media_handles?.value;
+  if (handles && Object.keys(handles).length) {
+    parts.push(`--- SOCIAL MEDIA HANDLES ${conf(scraped.social_media_handles.confidence)} ---`);
+    Object.entries(handles).forEach(([platform, handle]) => parts.push(`  ${platform}: @${handle}`));
+    parts.push('');
+  }
 
+  // CTAs
+  if (scraped.ctas?.value?.length) {
+    parts.push(`--- CALLS TO ACTION ${conf(scraped.ctas.confidence)} ---`);
+    scraped.ctas.value.forEach(cta => parts.push(`  • "${cta}"`));
+    parts.push('');
+  }
+
+  // Blog topics
+  if (scraped.blog_topics?.value?.length) {
+    parts.push(`--- BLOG TOPICS ${conf(scraped.blog_topics.confidence)} ---`);
+    scraped.blog_topics.value.forEach(t => parts.push(`  • ${t}`));
+    parts.push('');
+  }
+
+  // Manual paste
+  if (scraped.manual_paste) {
+    parts.push('--- USER-PROVIDED HOMEPAGE COPY ---');
+    parts.push(scraped.manual_paste.slice(0, 3000));
+    parts.push('');
+  }
+
+  parts.push('=== END DOSSIER ===');
   return parts.join('\n');
 }
