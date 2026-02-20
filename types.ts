@@ -227,6 +227,8 @@ export interface SharedState {
   voc_insights?: VOCInsights | null;
   /** Sprint 1: Specificity Pack (built from product_intelligence + voc_insights, injected into Phase 2-3 agents) */
   specificity_pack?: SpecificityPack | null;
+  /** Sprint 2: All human checkpoint feedback collected across the session */
+  checkpoint_feedback?: CheckpointFeedbackCollection | null;
   phase_1_outputs: Record<string, any>;
   phase_2_outputs: Record<string, any>;
   phase_3_outputs: Record<string, any>;
@@ -926,6 +928,120 @@ export interface VerifiedCompetitorAnalysis {
 }
 
 // ============================================
+// SPRINT 2 — HUMAN CHECKPOINT TYPES
+// ============================================
+
+/**
+ * Checkpoint 1: Research Validation (after Phase 1)
+ * User confirms competitor list accuracy and flags bad audience assumptions.
+ */
+export interface ResearchValidationFeedback {
+  checkpoint_type: 'research_validation';
+  confirmed_competitors: string[];           // Competitor names the user confirmed as accurate
+  removed_competitors: string[];             // Competitor names the user deleted as wrong
+  audience_corrections: string;             // Free-text corrections to audience assumptions
+  additional_competitors: string;           // Any competitors the user adds manually
+  approved: boolean;
+}
+
+/**
+ * Checkpoint 2: Positioning Approval (after Positioning agent)
+ * User approves or requests regeneration of the brand positioning.
+ */
+export interface PositioningApprovalFeedback {
+  checkpoint_type: 'positioning_approval';
+  approved: boolean;
+  regeneration_note?: string;               // Why the user wants a new version
+  approved_positioning_statement?: string;  // The exact statement the user approved
+}
+
+/**
+ * Checkpoint 3: Message Approval (after Messaging agent)
+ * User stars 2 favorites and flags messages they'd never say.
+ */
+export interface MessageApprovalFeedback {
+  checkpoint_type: 'message_approval';
+  starred_messages: string[];               // 2 favourite messages → become mandatory in Specificity Pack
+  flagged_messages: string[];               // Messages to avoid → become banned_angles in Specificity Pack
+  missing_message_note?: string;            // Free text for a message angle that's missing
+}
+
+/**
+ * Checkpoint 4: First Content Batch Review (after Week 1 content generation)
+ * User stars best posts (style reference for Weeks 2-4) and flags worst.
+ */
+export interface ContentBatchReviewFeedback {
+  checkpoint_type: 'content_batch_review';
+  starred_post_ids: string[];               // IDs of posts to use as style reference
+  flagged_post_ids: string[];               // Posts to avoid replicating
+  free_text_feedback: string;               // General direction notes
+}
+
+/**
+ * Checkpoint 5: Visual Direction Approval (before image batch generation)
+ * User picks one of 3 visual art direction concepts.
+ */
+export interface VisualDirectionFeedback {
+  checkpoint_type: 'visual_direction';
+  selected_concept_index: 0 | 1 | 2;
+  selected_concept: VisualDirectionConcept;
+}
+
+/** One of 3 visual direction concepts presented at Checkpoint 5 */
+export interface VisualDirectionConcept {
+  name: string;                 // e.g. "Bold & Direct"
+  description: string;          // One-sentence mood description
+  hex_palette: string[];        // 3-4 hex codes
+  mood_word: string;            // Single adjective
+  photographer_reference?: string;  // e.g. "Annie Leibovitz" or "Wes Anderson film"
+  sample_scene: string;         // One-sentence scene description
+}
+
+/**
+ * Style reference built from starred posts at Checkpoint 4.
+ * Injected into Weeks 2-4 content generation prompts.
+ */
+export interface StyleReference {
+  starred_post_count: number;
+  common_voice_patterns: string[];    // Extracted patterns from starred posts
+  hook_style: string;                 // Dominant hook format from starred posts
+  tone_descriptors: string[];         // Words describing the voice of starred posts
+  avoid_patterns: string[];           // Patterns from flagged posts to avoid
+  raw_feedback: string;               // User's free-text notes
+}
+
+/**
+ * Result from the Content Quality Gate agent.
+ * Score < 7 triggers an automatic rewrite.
+ */
+export interface ContentQualityScore {
+  piece_id: string;
+  original_content: string;
+  score: number;                        // 1–10
+  passed: boolean;                      // score >= 7
+  banned_phrases_found: string[];       // Any BANNED_PHRASES detected
+  specificity_test: 'pass' | 'fail';   // Could any competitor say this?
+  hook_test: 'pass' | 'fail';          // Would this stop a scroll?
+  eye_roll_test: 'pass' | 'fail';      // Does it sound like every other brand?
+  rewrite_needed: boolean;
+  rewritten_content?: string;           // Only present when rewrite_needed = true
+  rewrite_notes: string;               // What was wrong and what was changed
+}
+
+/**
+ * All checkpoint feedback collected across Sprint 2 checkpoints.
+ * Stored on SharedState and persisted to Supabase.
+ */
+export interface CheckpointFeedbackCollection {
+  checkpoint_1?: ResearchValidationFeedback;
+  checkpoint_2?: PositioningApprovalFeedback;
+  checkpoint_3?: MessageApprovalFeedback;
+  checkpoint_4?: ContentBatchReviewFeedback;
+  checkpoint_5?: VisualDirectionFeedback;
+  style_reference?: StyleReference;      // Derived from checkpoint_4 starred posts
+}
+
+// ============================================
 // AGENT IDs
 // ============================================
 
@@ -950,5 +1066,7 @@ export enum AgentID {
   DAILY_CONTENT_SCHEDULER = 'agent_18_content_scheduler',
   VISUAL_CONCEPTOR = 'agent_19_visual_conceptor',
   PACKAGE_ASSEMBLER = 'agent_20_package_assembler',
-  UI_RENDERER = 'agent_ui_renderer'
+  UI_RENDERER = 'agent_ui_renderer',
+  /** Sprint 2: Content Quality Gate — post-generation filter, scores 1-10, auto-rewrites below 7 */
+  CONTENT_QUALITY_GATE = 'agent_21_quality_gate',
 }

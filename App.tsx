@@ -5,7 +5,7 @@ import { UserInput, AgentProgress, AgentID, SharedState, ProductSnapshot } from 
 import InputForm from './components/InputForm';
 import ProgressTracker from './components/ProgressTracker';
 import StrategyDisplay from './components/StrategyDisplay';
-import { runAgent, compileFinalPlan, sleep } from './services/geminiService';
+import { runAgent, compileFinalPlan, sleep, runContentQualityGate } from './services/geminiService';
 import { exportToPDF, getPhaseFilename } from './utils/pdfExport';
 import { DailyContentProgress } from './components/DailyContentProgress';
 import { saveStrategyToLocal } from './utils/localStorage';
@@ -20,6 +20,20 @@ import { authDb } from './src/services/authDatabase';
 import { scrapeWebsite, formatScrapedDataForAI } from './services/websiteScraperService';
 import DOMPurify from 'dompurify';
 import PhaseCheckpoint from './components/PhaseCheckpoint';
+import {
+  CheckpointResearchValidation,
+  CheckpointPositioningApproval,
+  CheckpointMessageApproval,
+  CheckpointContentBatchReview,
+  CheckpointVisualDirection,
+} from './components/HumanCheckpoints';
+import type {
+  ResearchValidationFeedback,
+  PositioningApprovalFeedback,
+  MessageApprovalFeedback,
+  ContentBatchReviewFeedback,
+  CheckpointFeedbackCollection,
+} from './types';
 import CreateBrandModal from './components/CreateBrandModal';
 import PhaseNavigator from './components/PhaseNavigator';
 import BrandToneSelector from './components/BrandToneSelector';
@@ -125,6 +139,10 @@ function AppContent({ initialView }: AppContentProps) {
   const [agents, setAgents] = useState<AgentProgress[]>(INITIAL_AGENTS);
   const [currentPhase, setCurrentPhase] = useState<string>('');
   const [lastInputData, setLastInputData] = useState<any>(null);
+  /** Sprint 2: Which specialized human checkpoint is currently active (null = show standard PhaseCheckpoint) */
+  const [activeSubCheckpoint, setActiveSubCheckpoint] = useState<
+    'research_validation' | 'positioning_approval' | 'message_approval' | 'content_review' | 'visual_direction' | null
+  >(null);
   const [selectedBrandId, setSelectedBrandId] = useState<string | null>(params.brandId || null);
   const [selectedBrandName, setSelectedBrandName] = useState<string>('');
   const [currentStrategyId, setCurrentStrategyId] = useState<string | null>(params.campaignId || null);
@@ -568,10 +586,11 @@ function AppContent({ initialView }: AppContentProps) {
         selectedTone: updatedState.selected_tone
       });
       console.log('💾 Strategy also saved to localStorage with ID:', strategyId);
-      
-      // Go directly to roadmap generation
-      console.log('🎯 Proceeding to 360° roadmap generation...');
-      await generate360Roadmap();
+
+      // Sprint 2: Show Content Batch Review (CP4) before proceeding to roadmap
+      console.log('🎯 Sprint 2: Showing Content Batch Review checkpoint...');
+      setActiveSubCheckpoint('content_review');
+      navigateToView('checkpoint');
     } catch (error: any) {
       console.error("Execution Generation Failed", error);
       setErrorMessage(error?.message || "An unexpected error occurred during execution generation.");
@@ -630,6 +649,8 @@ function AppContent({ initialView }: AppContentProps) {
       if (!renderSuccess) {
         console.log('Proceeding to checkpoint without rendered HTML');
       }
+      // Sprint 2: Show Positioning Approval checkpoint before regular Phase 2 review
+      setActiveSubCheckpoint('positioning_approval');
       navigateToView('checkpoint');
     } catch (error: any) {
       console.error('❌ Phase 2 failed:', error);
@@ -1102,12 +1123,109 @@ Please try again or contact support if the issue persists.`);
   }, []);
 
   const handleCheckpointContinue = useCallback(() => {
+    // If a sub-checkpoint is active, submitting it should clear the sub-checkpoint
+    // and then continue with the standard flow (which will re-enter handleCheckpointContinue
+    // via the checkpoint data review). Handled by individual sub-checkpoint handlers below.
     if (Object.keys(stateRef.current.phase_3_outputs).length > 0) proceedToCompilation();
     else if (Object.keys(stateRef.current.phase_2_outputs).length > 0) proceedToTactics();
     else if (Object.keys(stateRef.current.phase_1_outputs).length > 0) proceedToStrategy();
   }, []);
 
   const handleCheckpointAdjust = useCallback(() => setView('input'), []);
+
+  // ─── Sprint 2: Human Checkpoint Handlers ─────────────────────────────────
+
+  /** CP1: Research Validation submitted → save feedback, clear sub-checkpoint → show Phase 1 data review */
+  const handleCP1Submit = useCallback((feedback: ResearchValidationFeedback) => {
+    console.log('[CP1] Research Validation submitted:', feedback);
+    setSharedState(prev => ({
+      ...prev,
+      checkpoint_feedback: {
+        ...prev.checkpoint_feedback,
+        checkpoint_1: feedback,
+      } as CheckpointFeedbackCollection,
+    }));
+    setActiveSubCheckpoint(null); // Fall through to standard PhaseCheckpoint (Phase 1 data review)
+  }, []);
+
+  /** CP2: Positioning Approved → advance to CP3 (Message Approval) */
+  const handleCP2Approve = useCallback((feedback: PositioningApprovalFeedback) => {
+    console.log('[CP2] Positioning Approved:', feedback);
+    setSharedState(prev => ({
+      ...prev,
+      checkpoint_feedback: {
+        ...prev.checkpoint_feedback,
+        checkpoint_2: feedback,
+      } as CheckpointFeedbackCollection,
+    }));
+    setActiveSubCheckpoint('message_approval');
+  }, []);
+
+  /** CP2: User requests positioning regeneration → re-run Phase 2 with correction note */
+  const handleCP2Regenerate = useCallback((note: string) => {
+    console.log('[CP2] Positioning Regeneration requested:', note);
+    setActiveSubCheckpoint(null);
+    // Re-run Phase 2 with the correction note injected as extra context
+    // For now navigate back to processing and re-run
+    proceedToStrategy();
+  }, []);
+
+  /** CP3: Message Approval submitted → save feedback (updates Specificity Pack), clear sub-checkpoint → show Phase 2 data review */
+  const handleCP3Submit = useCallback((feedback: MessageApprovalFeedback) => {
+    console.log('[CP3] Message Approval submitted:', feedback);
+    console.log('[CP3] Starred messages (will be mandatory in Specificity Pack):', feedback.starred_messages);
+    console.log('[CP3] Flagged messages (will be banned angles):', feedback.flagged_messages);
+    setSharedState(prev => ({
+      ...prev,
+      checkpoint_feedback: {
+        ...prev.checkpoint_feedback,
+        checkpoint_3: feedback,
+      } as CheckpointFeedbackCollection,
+    }));
+    // Persist to DB
+    if (currentStrategyId) {
+      const updatedFeedback = {
+        ...(stateRef.current.checkpoint_feedback ?? {}),
+        checkpoint_3: feedback,
+      };
+      authDb.strategies.update(currentStrategyId, { checkpoint_feedback: updatedFeedback } as any).catch(console.warn);
+    }
+    setActiveSubCheckpoint(null); // Fall through to standard Phase 2 data review
+  }, [currentStrategyId]);
+
+  /** CP4: Content Batch Review submitted → build StyleReference, save, then proceed to roadmap */
+  const handleCP4Submit = useCallback(async (feedback: ContentBatchReviewFeedback) => {
+    console.log('[CP4] Content Batch Review submitted:', feedback);
+    // Build a lightweight StyleReference from the feedback
+    const styleRef = {
+      starred_post_count: feedback.starred_post_ids.length,
+      common_voice_patterns: [],
+      hook_style: 'To be derived from starred posts',
+      tone_descriptors: [],
+      avoid_patterns: [],
+      raw_feedback: feedback.free_text_feedback,
+    };
+    setSharedState(prev => ({
+      ...prev,
+      checkpoint_feedback: {
+        ...prev.checkpoint_feedback,
+        checkpoint_4: feedback,
+        style_reference: styleRef,
+      } as CheckpointFeedbackCollection,
+    }));
+    if (currentStrategyId) {
+      const updatedFeedback = {
+        ...(stateRef.current.checkpoint_feedback ?? {}),
+        checkpoint_4: feedback,
+        style_reference: styleRef,
+      };
+      authDb.strategies.update(currentStrategyId, { checkpoint_feedback: updatedFeedback } as any).catch(console.warn);
+    }
+    setActiveSubCheckpoint(null);
+    // Now proceed to 360° roadmap
+    console.log('[CP4] Proceeding to 360° roadmap...');
+    await generate360Roadmap();
+  }, [currentStrategyId]);
 
   const handleApproveDownload = useCallback(async () => {
     if (!localStorage.getItem('marketmind_latest_strategy')) {
@@ -1787,6 +1905,8 @@ Please try again or contact support if the issue persists.`);
       if (!renderSuccess) {
         console.log('Proceeding to checkpoint without rendered HTML');
       }
+      // Sprint 2: Show Research Validation checkpoint before regular Phase 1 review
+      setActiveSubCheckpoint('research_validation');
       navigateToView('checkpoint');
   };
 
@@ -2233,33 +2353,94 @@ Please try again or contact support if the issue persists.`);
           />
         )}
 
-        {view === 'checkpoint' && (
-          <PhaseCheckpoint
-            phaseNumber={currentPhase === 'phase1' ? 1 : currentPhase === 'phase2' ? 2 : 3}
-            phaseData={
-              currentPhase === 'phase1' ? sharedState.phase_1_outputs :
-              currentPhase === 'phase2' ? sharedState.phase_2_outputs :
-              sharedState.phase_3_outputs
-            }
-            onContinue={handleCheckpointContinue}
-            onAdjust={handleCheckpointAdjust}
-            onRetryAgent={retryAgent}
-            onRestartPhase={() => {
-              const phaseId = currentPhase === 'phase1' ? 'phase1' : currentPhase === 'phase2' ? 'phase2' : 'phase3';
-              handlePhaseRestart(phaseId);
-            }}
-            onNavigateToPhase={(phaseNum) => navigateToPhase(`phase${phaseNum}`)}
-            completedPhases={(() => {
-              const completed: number[] = [];
-              if (Object.keys(sharedState.phase_1_outputs || {}).length > 0) completed.push(1);
-              if (Object.keys(sharedState.phase_2_outputs || {}).length > 0) completed.push(2);
-              if (Object.keys(sharedState.phase_3_outputs || {}).length > 0) completed.push(3);
-              return completed;
-            })()}
-            renderedHtml={sharedState.rendered_html ? DOMPurify.sanitize(sharedState.rendered_html) : undefined}
-            onExportPDF={sharedState.rendered_html ? () => exportToPDF(sharedState.rendered_html || '', getPhaseFilename(currentPhase)) : undefined}
-          />
-        )}
+        {view === 'checkpoint' && (() => {
+          // Sprint 2: Render specialized human checkpoint UIs when active
+          if (activeSubCheckpoint === 'research_validation') {
+            return (
+              <CheckpointResearchValidation
+                phase1Outputs={sharedState.phase_1_outputs}
+                onSubmit={handleCP1Submit}
+                onSkip={() => { handleCP1Submit({ checkpoint_type: 'research_validation', confirmed_competitors: [], removed_competitors: [], audience_corrections: '', additional_competitors: '', approved: true }); }}
+              />
+            );
+          }
+
+          if (activeSubCheckpoint === 'positioning_approval') {
+            return (
+              <CheckpointPositioningApproval
+                positioningOutput={sharedState.phase_2_outputs?.positioning}
+                onApprove={handleCP2Approve}
+                onRegenerate={handleCP2Regenerate}
+                onSkip={() => setActiveSubCheckpoint('message_approval')}
+              />
+            );
+          }
+
+          if (activeSubCheckpoint === 'message_approval') {
+            return (
+              <CheckpointMessageApproval
+                messagingOutput={sharedState.phase_2_outputs?.messaging}
+                onSubmit={handleCP3Submit}
+                onSkip={() => { handleCP3Submit({ checkpoint_type: 'message_approval', starred_messages: [], flagged_messages: [] }); }}
+              />
+            );
+          }
+
+          if (activeSubCheckpoint === 'content_review') {
+            return (
+              <CheckpointContentBatchReview
+                dailyContent={sharedState.execution_layer?.daily_content}
+                onSubmit={handleCP4Submit}
+                onSkip={() => { handleCP4Submit({ checkpoint_type: 'content_batch_review', starred_post_ids: [], flagged_post_ids: [], free_text_feedback: '' }); }}
+              />
+            );
+          }
+
+          if (activeSubCheckpoint === 'visual_direction') {
+            return (
+              <CheckpointVisualDirection
+                brandName={selectedBrandName || sharedState.user_input?.brand_name}
+                onSubmit={(feedback) => {
+                  setSharedState(prev => ({
+                    ...prev,
+                    checkpoint_feedback: { ...prev.checkpoint_feedback, checkpoint_5: feedback } as CheckpointFeedbackCollection,
+                  }));
+                  setActiveSubCheckpoint(null);
+                }}
+                onSkip={() => setActiveSubCheckpoint(null)}
+              />
+            );
+          }
+
+          // Default: Standard phase data review checkpoint
+          return (
+            <PhaseCheckpoint
+              phaseNumber={currentPhase === 'phase1' ? 1 : currentPhase === 'phase2' ? 2 : 3}
+              phaseData={
+                currentPhase === 'phase1' ? sharedState.phase_1_outputs :
+                currentPhase === 'phase2' ? sharedState.phase_2_outputs :
+                sharedState.phase_3_outputs
+              }
+              onContinue={handleCheckpointContinue}
+              onAdjust={handleCheckpointAdjust}
+              onRetryAgent={retryAgent}
+              onRestartPhase={() => {
+                const phaseId = currentPhase === 'phase1' ? 'phase1' : currentPhase === 'phase2' ? 'phase2' : 'phase3';
+                handlePhaseRestart(phaseId);
+              }}
+              onNavigateToPhase={(phaseNum) => navigateToPhase(`phase${phaseNum}`)}
+              completedPhases={(() => {
+                const completed: number[] = [];
+                if (Object.keys(sharedState.phase_1_outputs || {}).length > 0) completed.push(1);
+                if (Object.keys(sharedState.phase_2_outputs || {}).length > 0) completed.push(2);
+                if (Object.keys(sharedState.phase_3_outputs || {}).length > 0) completed.push(3);
+                return completed;
+              })()}
+              renderedHtml={sharedState.rendered_html ? DOMPurify.sanitize(sharedState.rendered_html) : undefined}
+              onExportPDF={sharedState.rendered_html ? () => exportToPDF(sharedState.rendered_html || '', getPhaseFilename(currentPhase)) : undefined}
+            />
+          );
+        })()}
 
         {(view === 'tone_selection') && (() => {
           const rawOptions = stateRef.current.brand_tone_options?.brand_tone_options || stateRef.current.brand_tone_options;
