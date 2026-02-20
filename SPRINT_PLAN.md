@@ -1,0 +1,293 @@
+# Strategic Marketing App — Master Sprint Plan
+
+> **Living document.** Updated at the end of every sprint.
+> New chat sessions: read this file first, then proceed with the current sprint.
+
+---
+
+## How to Resume in a New Chat
+
+Start the new chat with:
+> *"Read SPRINT_PLAN.md in the repo and continue with Sprint [N]"*
+
+The assistant will read this file, understand all prior decisions, and pick up exactly where the last sprint ended.
+
+---
+
+## Project Overview
+
+**What the app is:** An AI-powered marketing strategy platform. User inputs a product description → 18 specialized AI agents run across 5 phases → outputs a complete 90-day marketing strategy with positioning, messaging, campaigns, and 30+ days of daily social media content with AI-generated images.
+
+**Tech stack:**
+- Frontend: React 19 + TypeScript + Vite + TailwindCSS
+- Backend: Vercel Serverless Functions (`/api`)
+- AI: Google Gemini 2.0 Flash (agents) + Gemini 2.5 Flash (images)
+- Database: Supabase (PostgreSQL + Auth + RLS)
+- Key files: `App.tsx` (128KB, main orchestrator), `services/geminiService.ts` (64KB, all AI agents), `types.ts` (central interfaces), `shared/constants.ts` (agent IDs and config)
+
+---
+
+## Root Cause Diagnosis (Why Content Is Generic)
+
+**Problem 1 — Placeholder agent prompts:**
+Phase 2–3 agents (Positioning, Messaging, Narrative, Campaign, Content, Community, Performance) run on single-line prompts like:
+- `System: "Create positioning. Return JSON."`
+- `User: "Positioning from: [giant blob of Phase 1 data]."`
+Generic instructions → generic output. Cascades through every subsequent agent.
+
+**Problem 2 — Broken research foundation:**
+- Website scraping (`/api/scrape-website.ts`) is failing silently. Agents run blind, knowing nothing specific about the product.
+- Competitor agent has an anti-fabrication rule in the prompt but still hallucinates data. No structural verification.
+- Intake form has 8 steps — users abandon before the AI ever runs.
+
+**Problem 3 — No specificity injection:**
+Content agents have no access to real customer language, specific competitor weaknesses, or the exact before/after transformation. They fill the vacuum with industry clichés.
+
+**Problem 4 — Image prompts are descriptions, not briefs:**
+Visual Conceptor uses a placeholder prompt. Generates descriptions like "professional image of product in use" instead of cinematic, art-director-quality briefs with lighting, composition, color palette, and mood.
+
+**Problem 5 — No quality gates:**
+Nothing stops generic content from reaching the user. No banned-phrase check, no specificity test, no creative review pass.
+
+---
+
+## Agreed Architecture Decisions
+
+### New Agents to Add (4 total)
+
+| Agent | Inserts After | Purpose |
+|---|---|---|
+| **Product Intelligence Agent** | Phase 0 (before everything) | Synthesizes website scrape + social profiles + press mentions + intake form into a structured "client dossier" |
+| **Voice of Customer (VOC) Agent** | After Phase 1 (before Phase 2) | Mines Reddit, G2, Trustpilot, App Store reviews for verbatim customer language |
+| **Content Quality Gate** | After every content generation | Rejects generic content: banned-phrase scan, specificity test, hook test, eye-roll test. Scores 1–10. Auto-rewrites anything below 7. |
+| **Image Art Director** | Replaces current Visual Conceptor | Writes cinematic briefs (composition, lighting, color palette, reference photographer/film, subject detail, mood, text placement zones) |
+
+### Human Checkpoints (5 total, up from 1)
+
+| Checkpoint | Timing | What User Does |
+|---|---|---|
+| **1. Research Validation** | After Phase 1 | Confirms competitor list is accurate, flags wrong audience assumptions |
+| **2. Positioning Approval** | After Positioning agent | Approves the one-sentence brand positioning before strategy is built on it |
+| **3. Message Approval** | After Messaging agent | Stars 2 favorite messages, flags messages they'd never say. Starred = mandatories. Flagged = banned angles. |
+| **4. First Content Batch Review** | After Week 1 content | Stars best posts (become style reference for Weeks 2–4), flags worst, adds free-text feedback |
+| **5. Visual Direction Approval** | Before image batch generation | Picks visual art direction from 3 concepts before 30 images are generated |
+
+### Intake Form Redesign (Progressive Disclosure)
+
+**Stage 1 — 3 fields, 60 seconds:**
+1. Your website URL
+2. What does your product do in one sentence?
+3. Who is your primary customer?
+
+→ AI scrapes site, runs Product Intelligence phase, shows preliminary market snapshot.
+→ User is hooked before they've typed much.
+
+**Stage 2 — Conditional refinement:**
+Remaining fields appear pre-filled by AI (from scraping). User corrects, not fills. Only surfaces if user clicks "Refine this."
+
+### The Specificity Pack (new data structure)
+
+Every content-generation agent receives this as mandatory context:
+```
+SPECIFICITY_PACK = {
+  verbatim_customer_quotes: [5 real phrases from VOC agent],
+  the_enemy: "The specific thing we replace / the villain",
+  the_before: "Exactly what life looks like before the product",
+  the_after: "Exactly what life looks like after the product",
+  the_contrarian_claim: "The one belief we hold that most in our category disagree with",
+  specific_numbers: ["stat 1", "stat 2", "stat 3"],
+  competitor_weakness: "The specific gap in Competitor X that we exploit",
+  identity_transformation: "I'm going from ___ to ___",
+  banned_angles: [messages the user flagged at Checkpoint 3]
+}
+```
+
+Prompt instruction: *"Reference at least 2 items from the SPECIFICITY_PACK in every piece of content you generate."*
+
+### Competitor Verification (Structural Fix)
+
+- **Citation requirement:** Every competitor must include a URL. No URL = marked `unverified: true`.
+- **Two-pass process:** Pass 1 finds competitors. Pass 2 verifies each one with a specific search and confirms stated facts.
+- **UI trust indicators:** Verified (has URL) vs. AI-inferred (no URL). User can delete/edit unverified entries before strategy continues.
+- **Scoped searches:** Instead of "find competitors," agent runs specific queries: `"[product category] alternatives 2025"`, `"best [category] tools"`, `"[product name] vs"`.
+
+### Website Scraping Fix (Layered Strategy)
+
+Replace current single-attempt scrape with:
+1. Direct fetch (current)
+2. Readability extraction fallback (strips nav/boilerplate)
+3. Metadata-only fallback (title, meta description, og:tags, schema.org)
+4. Manual input fallback — prompt user to paste homepage copy (never fail silently)
+
+Scraped output must be structured, not raw HTML:
+- Product name, tagline, headline
+- Key features (list)
+- Pricing model
+- Target customer language
+- Value propositions
+- Social proof (testimonials, logos, numbers)
+- Existing brand voice
+- Social media handles
+- Blog topics (if any)
+- CTAs
+
+Every field gets a confidence score: `high / medium / low / missing`.
+
+---
+
+## Sprint Map
+
+### Sprint 0 — Research Infrastructure (START HERE FIRST)
+**Goal:** Fix the broken foundation. Nothing else matters until research is reliable.
+
+**Tasks:**
+- [ ] Diagnose why `/api/scrape-website.ts` is failing (SSRF over-blocking? timeouts? bot protection?)
+- [ ] Implement 4-layer scraping strategy with fallbacks
+- [ ] Add structured output schema to scraper (not raw HTML)
+- [ ] Add confidence scoring to scraped fields
+- [ ] Build Product Intelligence Phase 0 (synthesizes scrape + intake + social + press)
+- [ ] Fix competitor verification: add citation requirement + two-pass verification
+- [ ] Add UI trust indicators for unverified competitor data
+- [ ] Redesign intake form: Stage 1 = 3 fields only, Stage 2 = AI pre-filled corrections
+- [ ] Add silent failure detection: if scrape returns empty, surface it to user immediately
+
+**Key files to modify:**
+- `/api/scrape-website.ts` (scraping logic)
+- `services/geminiService.ts` (competitor agent, add Phase 0 Product Intelligence agent)
+- `components/InputForm.tsx` (intake form redesign)
+- `types.ts` (add ProductIntelligence type, confidence scoring types)
+
+**Definition of done:** Scraper returns structured, confidence-scored output for any public website. Competitor data always includes citation URLs. Intake form shows value to user within 60 seconds.
+
+---
+
+### Sprint 1 — Strategy Quality (Rewrite Agent Brains)
+**Goal:** Replace 7 placeholder agent prompts with world-class strategic thinking.
+
+**Tasks:**
+- [ ] Rewrite POSITIONING agent: April Dunford persona, Only Statement, The Enemy, Before/After, Contrarian Claim, Proof Points
+- [ ] Rewrite MESSAGING agent: Direct response copywriter persona, message hierarchy, "So what? Who cares? Prove it?" filter, power words and banned words per audience
+- [ ] Rewrite NARRATIVE agent: Narrative strategist persona, 4 story formats (origin, customer, product, contrarian), The Villain, The Stakes
+- [ ] Rewrite CAMPAIGN agent: Global Strategy Director persona, Big Idea, 3-act arc, week-by-week themes, Franchise Content format
+- [ ] Rewrite CONTENT agent: Social growth strategist persona, pillar-to-platform matrix, Hook Library (20 formats), signature format
+- [ ] Rewrite COMMUNITY agent: Community-led growth persona, specific named communities (subreddits, LinkedIn groups), entry protocol
+- [ ] Rewrite PERFORMANCE agent: Growth marketer persona, North Star Metric, leading vs. lagging indicators, failure signals
+- [ ] Add Voice of Customer agent (before Phase 2): scrapes Reddit/G2/Trustpilot for verbatim customer language
+- [ ] Build Specificity Pack data structure and inject into all content generation agents
+- [ ] Add banned-phrase list to every content agent prompt
+
+**Key files to modify:**
+- `services/geminiService.ts` (all 7 Phase 2–3 agent prompts + new VOC agent + Specificity Pack)
+- `types.ts` (add SpecificityPack type, VOCInsights type)
+- `shared/constants.ts` (add banned phrases list, new agent IDs)
+
+**Definition of done:** Generated positioning statement passes the "only one brand could have written this" test. No piece of content contains words from the banned list.
+
+---
+
+### Sprint 2 — Human Checkpoints + Quality Gates
+**Goal:** Add human oversight at critical decision points. Add automatic quality filtering.
+
+**Tasks:**
+- [ ] Build Content Quality Gate agent (post-generation filter): banned-phrase scan, specificity test, hook test, eye-roll test, 1–10 scoring, auto-rewrite below 7
+- [ ] Add Checkpoint 1 UI: Research Validation (after Phase 1) — competitor confirmation, audience assumption check
+- [ ] Add Checkpoint 2 UI: Positioning Approval — show one-sentence positioning + Only Statement in plain language, collect approval or regeneration request
+- [ ] Add Checkpoint 3 UI: Message Approval — star 2 favorites, flag ones to avoid, free-text for missing messages
+- [ ] Wire Checkpoint 3 output: starred messages → mandatory constraints, flagged messages → banned angles in Specificity Pack
+- [ ] Add Checkpoint 4 UI: First Content Batch Review — star/flag per post, free-text feedback field
+- [ ] Wire Checkpoint 4 output: starred posts → style reference for Weeks 2–4 generation
+- [ ] Add Checkpoint 5 UI: Visual Direction Approval — 3 concept options with hex palettes and mood descriptions
+
+**Key files to modify:**
+- `App.tsx` (checkpoint state management and routing)
+- `components/PhaseCheckpoint.tsx` (extend for new checkpoint types)
+- `services/geminiService.ts` (Quality Gate agent, constraint injection from checkpoint outputs)
+- `types.ts` (CheckpointFeedback type, StyleReference type)
+
+**Definition of done:** User cannot proceed past Positioning without approving it. Quality Gate blocks any content containing banned phrases.
+
+---
+
+### Sprint 3 — Visual Overhaul
+**Goal:** Transform image generation from generic to cinematic.
+
+**Tasks:**
+- [ ] Rebuild Image Art Director agent (replaces Visual Conceptor):
+  - Persona: Wieden+Kennedy Creative Director
+  - Output per image: composition rule, lighting setup, color palette (hex codes), photographer/film reference, subject detail (demographic, expression, body language, environment), mood (one word + one sentence), the story the image tells, text overlay placement zones, what to avoid (industry clichés)
+- [ ] Add Checkpoint 5 integration: user picks visual direction before batch generation
+- [ ] Add platform-specific image specs:
+  - Instagram: 1:1 and 4:5 crop-safe zones, text placement
+  - LinkedIn: 1200x627 banner format
+  - Twitter: 16:9 header space
+- [ ] Add negative prompt system: industry-specific clichés to avoid (stock photo smiles, forced poses, generic offices)
+- [ ] Update image generation call to pass full cinematic brief, not just description
+
+**Key files to modify:**
+- `services/geminiService.ts` (Image Art Director agent, image generation prompt builder)
+- `types.ts` (CinematicBrief type replacing VisualConcept)
+- `components/ContentViewer.tsx` (display image briefs alongside generated images for transparency)
+
+**Definition of done:** Generated images could not have been created for a different brand. Each image has a distinct lighting setup, specific color palette, and tells a specific story.
+
+---
+
+### Sprint 4 — Platform Specialists + Feedback Loop
+**Goal:** Make platform-specific content feel native and continuously improve from user feedback.
+
+**Tasks:**
+- [ ] Twitter/X specialist overhaul: 6 mandatory hook formats, banned openings list, contrarian angle requirement, specific-fact requirement
+- [ ] LinkedIn specialist overhaul: personal story format, vulnerability hook, specific number requirement, closing question requirement
+- [ ] Blog specialist overhaul: SEO-first headline formula, contrarian angle opener, 3 statistics minimum, skyscraper structure
+- [ ] Instagram specialist overhaul: hook as standalone (carousel cover), current format trends (carousels/reels over static)
+- [ ] Psychological Architecture agent: Jobs to Be Done (functional/emotional/social), identity transformation map, The Villain, The Fear, The Moment of Truth
+- [ ] Checkpoint 1 enhancement: wire research validation corrections back into Product Intelligence dossier
+- [ ] Starred post style reference system: analyze starred posts for common voice patterns, inject pattern description into next batch prompt
+- [ ] Feedback memory: persist constraint updates across the full 90-day generation cycle
+
+**Key files to modify:**
+- `services/geminiService.ts` (all platform specialist prompts, Psychological Architecture agent, feedback loop wiring)
+- `types.ts` (FeedbackMemory type, PsychologicalProfile type)
+- `shared/constants.ts` (platform-specific banned phrase lists, hook format libraries)
+
+**Definition of done:** A tweet generated for a SaaS productivity tool and a tweet generated for a wellness brand are immediately distinguishable by voice, hook style, and specific references.
+
+---
+
+## Current Status
+
+| Sprint | Status | Branch |
+|---|---|---|
+| Sprint 0 | Not started | `claude/analyze-app-value-3xBH2` |
+| Sprint 1 | Not started | TBD |
+| Sprint 2 | Not started | TBD |
+| Sprint 3 | Not started | TBD |
+| Sprint 4 | Not started | TBD |
+
+---
+
+## Key Decisions Log
+
+| Decision | Rationale | Date |
+|---|---|---|
+| Sprint 0 first, not Sprint 1 | Broken scraping and fabricated competitor data corrupt every downstream output. Strategy quality work is wasted without a solid research foundation. | 2026-02-20 |
+| Progressive intake form | 8-step form causes drop-off before user sees value. First impression = preliminary strategy. Refinement is optional. | 2026-02-20 |
+| 5 human checkpoints | Positioning and messaging are too important to fully automate. Wrong positioning baked into 30 days of content is catastrophic. | 2026-02-20 |
+| Two-pass competitor verification | Prompt-level anti-fabrication rules don't stop hallucinations. Architecture does. Every claim needs a URL. | 2026-02-20 |
+| Specificity Pack injected into all content agents | Generic output = no specific inputs. Force agents to reference real quotes, real numbers, real competitor weaknesses. | 2026-02-20 |
+| New chat per sprint | Context window bloat degrades quality over long sessions. This file carries the context instead. | 2026-02-20 |
+
+---
+
+## Files Modified Per Sprint (Updated as Work Completes)
+
+*This section is updated at the end of each sprint with exact file paths and a summary of changes made.*
+
+---
+
+## Notes for Next Session
+
+- Sprint 0 is the starting point
+- First task: diagnose `/api/scrape-website.ts` — run it against a test URL and check what's actually being returned
+- Second task: diagnose competitor agent — check if Google Search grounding is actually activating
+- The intake form lives in `components/InputForm.tsx` (40KB) — the Stage 1 redesign strips it down to 3 fields but preserves all existing fields for Stage 2
