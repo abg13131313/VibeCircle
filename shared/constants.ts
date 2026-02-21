@@ -26,6 +26,8 @@ export const AGENT_KEY_MAP: Record<string, string> = {
   [AgentID.CONTENT]: 'content',
   [AgentID.COMMUNITY]: 'community',
   [AgentID.PERFORMANCE]: 'performance',
+  /** Sprint 2: Content Quality Gate agent */
+  [AgentID.CONTENT_QUALITY_GATE]: 'quality_gate',
 };
 
 /** Reverse mapping: short key → AgentID */

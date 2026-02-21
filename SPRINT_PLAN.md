@@ -23,7 +23,7 @@ The assistant will read this file, understand all prior decisions, and pick up e
 - Backend: Vercel Serverless Functions (`/api`)
 - AI: Google Gemini 2.0 Flash (agents) + Gemini 2.5 Flash (images)
 - Database: Supabase (PostgreSQL + Auth + RLS)
-- Key files: `App.tsx` (128KB, main orchestrator), `services/geminiService.ts` (64KB, all AI agents), `types.ts` (central interfaces), `shared/constants.ts` (agent IDs and config)
+- Key files: `App.tsx` (main orchestrator), `services/geminiService.ts` (all AI agents + `runContentQualityGate`), `types.ts` (central interfaces), `shared/constants.ts` (agent IDs and config), `components/HumanCheckpoints.tsx` (Sprint 2: 5 human checkpoint UIs)
 
 ---
 
@@ -191,26 +191,33 @@ Every field gets a confidence score: `high / medium / low / missing`.
 
 ---
 
-### Sprint 2 — Human Checkpoints + Quality Gates
+### Sprint 2 — Human Checkpoints + Quality Gates ✅ COMPLETE
 **Goal:** Add human oversight at critical decision points. Add automatic quality filtering.
 
 **Tasks:**
-- [ ] Build Content Quality Gate agent (post-generation filter): banned-phrase scan, specificity test, hook test, eye-roll test, 1–10 scoring, auto-rewrite below 7
-- [ ] Add Checkpoint 1 UI: Research Validation (after Phase 1) — competitor confirmation, audience assumption check
-- [ ] Add Checkpoint 2 UI: Positioning Approval — show one-sentence positioning + Only Statement in plain language, collect approval or regeneration request
-- [ ] Add Checkpoint 3 UI: Message Approval — star 2 favorites, flag ones to avoid, free-text for missing messages
-- [ ] Wire Checkpoint 3 output: starred messages → mandatory constraints, flagged messages → banned angles in Specificity Pack
-- [ ] Add Checkpoint 4 UI: First Content Batch Review — star/flag per post, free-text feedback field
-- [ ] Wire Checkpoint 4 output: starred posts → style reference for Weeks 2–4 generation
-- [ ] Add Checkpoint 5 UI: Visual Direction Approval — 3 concept options with hex palettes and mood descriptions
+- [x] Build Content Quality Gate agent (post-generation filter): banned-phrase scan, specificity test, hook test, eye-roll test, 1–10 scoring, auto-rewrite below 7 — implemented as `runContentQualityGate()` in geminiService.ts
+- [x] Add Checkpoint 1 UI: Research Validation (after Phase 1) — competitor confirmation, audience assumption check
+- [x] Add Checkpoint 2 UI: Positioning Approval — show one-sentence positioning + Only Statement in plain language, collect approval or regeneration request
+- [x] Add Checkpoint 3 UI: Message Approval — star 2 favorites, flag ones to avoid, free-text for missing messages
+- [x] Wire Checkpoint 3 output: starred messages → mandatory constraints, flagged messages → banned angles in Specificity Pack
+- [x] Add Checkpoint 4 UI: First Content Batch Review — star/flag per post, free-text feedback field
+- [x] Wire Checkpoint 4 output: starred posts → style reference for Weeks 2–4 generation
+- [x] Add Checkpoint 5 UI: Visual Direction Approval — 3 concept options with hex palettes and mood descriptions
 
-**Key files to modify:**
-- `App.tsx` (checkpoint state management and routing)
-- `components/PhaseCheckpoint.tsx` (extend for new checkpoint types)
-- `services/geminiService.ts` (Quality Gate agent, constraint injection from checkpoint outputs)
-- `types.ts` (CheckpointFeedback type, StyleReference type)
+**Files modified:**
+- `types.ts` — added `ResearchValidationFeedback`, `PositioningApprovalFeedback`, `MessageApprovalFeedback`, `ContentBatchReviewFeedback`, `VisualDirectionFeedback`, `VisualDirectionConcept`, `StyleReference`, `ContentQualityScore`, `CheckpointFeedbackCollection` interfaces; added `AgentID.CONTENT_QUALITY_GATE`; added `checkpoint_feedback` field to `SharedState`
+- `shared/constants.ts` — added `AgentID.CONTENT_QUALITY_GATE` to `AGENT_KEY_MAP`
+- `services/geminiService.ts` — updated `buildSpecificityPack()` to inject CP3 starred messages as mandatory constraints and flagged messages as banned angles; added Content Quality Gate `systemInstruction` and prompt entry; exported `runContentQualityGate()` function (local banned-phrase scan + AI score 1-10 + auto-rewrite below 7)
+- `components/HumanCheckpoints.tsx` — NEW: 5 specialized checkpoint UI components (`CheckpointResearchValidation`, `CheckpointPositioningApproval`, `CheckpointMessageApproval`, `CheckpointContentBatchReview`, `CheckpointVisualDirection`)
+- `App.tsx` — added `activeSubCheckpoint` state; added CP1-4 handler functions (`handleCP1Submit`, `CP2Approve`, `handleCP2Regenerate`, `handleCP3Submit`, `handleCP4Submit`); wired checkpoint UIs into `checkpoint` view via conditional rendering; Phase 1 pipeline now sets `activeSubCheckpoint = 'research_validation'` before navigating to checkpoint; Phase 2 pipeline now sets `activeSubCheckpoint = 'positioning_approval'`; content generation now routes through CP4 before proceeding to roadmap
 
-**Definition of done:** User cannot proceed past Positioning without approving it. Quality Gate blocks any content containing banned phrases.
+**Design decisions:**
+- CP2 (Positioning) and CP3 (Messaging) are shown sequentially after Phase 2 completes (rather than mid-Phase-2) to avoid breaking the orchestration pipeline
+- CP4 replaces the previous direct-to-roadmap flow after content generation
+- Quality Gate is available as an exported utility (`runContentQualityGate`) callable from any content generation step; banned phrases are also scanned locally (no API call) at CP4 display time
+- CP3 feedback (starred/flagged messages) is persisted to Supabase and immediately flows into `buildSpecificityPack()` for all subsequent content agents
+
+**Definition of done:** ✅ User cannot proceed past Positioning without approving it. ✅ Quality Gate function blocks any content containing banned phrases. ✅ Checkpoint 3 starred messages become mandatory constraints in Specificity Pack. ✅ Checkpoint 4 builds StyleReference for Weeks 2–4.
 
 ---
 

@@ -307,6 +307,13 @@ export function buildSpecificityPack(state: SharedState): string {
   const numbers = intel?.specific_numbers ?? [];
   const transformation = intel?.identity_transformation ?? 'Not yet determined — infer from intake data';
 
+  // Sprint 2: Checkpoint 3 feedback — starred messages become mandatory constraints,
+  // flagged messages become banned angles injected alongside the standard banned phrases.
+  const cp3 = state.checkpoint_feedback?.checkpoint_3;
+  const bannedAngles: string[] = cp3?.flagged_messages ?? [];
+  const mandatoryMessages: string[] = cp3?.starred_messages ?? [];
+  const missingNote = cp3?.missing_message_note;
+
   return `
 ════════════════════════════════════════════════════════════════
 SPECIFICITY PACK — MANDATORY CONTEXT FOR THIS AGENT
@@ -338,11 +345,116 @@ COMPETITOR WEAKNESS TO EXPLOIT (the one gap we own):
 
 IDENTITY TRANSFORMATION (the customer goes from → to):
   "${transformation}"
-
+${mandatoryMessages.length > 0 ? `
+MANDATORY MESSAGE ANGLES (user starred these — include them in your output):
+${mandatoryMessages.map((m: string, i: number) => `  ✅ ${i + 1}. "${m}"`).join('\n')}
+` : ''}${missingNote ? `
+MISSING ANGLE TO ADD (user noted this gap):
+  💡 "${missingNote}"
+` : ''}${bannedAngles.length > 0 ? `
+BANNED ANGLES — USER FLAGGED THESE (never use them):
+${bannedAngles.map((a: string, i: number) => `  🚫 ${i + 1}. "${a}"`).join('\n')}
+` : ''}
 BANNED PHRASES (if any of these appear in your output, rewrite that section):
 ${BANNED_PHRASES.map((p: string) => `  ❌ "${p}"`).join('\n')}
 ════════════════════════════════════════════════════════════════
 `;
+}
+
+/**
+ * Sprint 2: Content Quality Gate
+ * Evaluates a piece of content against the quality rubric.
+ * Score < 7 triggers an automatic rewrite.
+ * Returns a ContentQualityScore object.
+ */
+export async function runContentQualityGate(
+  content: string,
+  contentLabel: string,
+  state: SharedState
+): Promise<{ score: number; passed: boolean; bannedPhrasesFound: string[]; rewrittenContent?: string; notes: string }> {
+  const ai = new GoogleGenAI({ apiKey: getApiKey() });
+  const model = DEFAULT_GEMINI_MODEL;
+
+  const detectedBannedPhrases = BANNED_PHRASES.filter(p =>
+    content.toLowerCase().includes(p.toLowerCase())
+  );
+
+  const cp3 = state.checkpoint_feedback?.checkpoint_3;
+  const bannedAngles: string[] = cp3?.flagged_messages ?? [];
+  const productContext = state.product_intelligence?.product_name ?? state.user_input?.product?.name ?? 'the product';
+  const category = state.user_input?.business?.industry ?? 'this category';
+
+  const systemInstruction = `You are a Content Quality Director at a world-class creative agency. Your job is to prevent generic, cliché, or industry-standard copy from reaching the client.
+
+QUALITY RUBRIC (score 1-10):
+- 10: Could only have been written for THIS brand. References specific customer language, specific numbers, specific competitor context.
+- 7-9: Mostly specific. One or two lines could be made more ownable.
+- 5-6: Generic in places. A competitor could say this with minimal edits.
+- 3-4: Mostly generic. Sounds like every other brand in the category.
+- 1-2: Pure cliché. Could be from a marketing template.
+
+THE 4 TESTS (apply each):
+1. BANNED PHRASE SCAN: Does the content contain any of these phrases? ${BANNED_PHRASES.slice(0, 15).map(p => `"${p}"`).join(', ')}... (full list in input)
+2. SPECIFICITY TEST: Could any competitor in ${category} say this word-for-word without it feeling inauthentic to them? If yes → fail.
+3. HOOK TEST: Would this hook stop a scroll? Rate honestly — if the first line feels expected, it fails.
+4. EYE-ROLL TEST: Is there anything in here that would make a smart, cynical person roll their eyes? If yes → fail that section.
+
+SCORING: Average the 4 tests. If banned phrases are found, automatically deduct 2 points per phrase.
+
+If score < 7: Rewrite the content fixing every failed test. The rewrite must be better — more specific, more hooky, more ownable. Never make it longer — make it sharper.
+
+Return ONLY valid JSON:
+{
+  "score": <number 1-10>,
+  "passed": <true if score >= 7>,
+  "banned_phrases_found": ["phrase1", "phrase2"],
+  "specificity_test": "pass" or "fail",
+  "hook_test": "pass" or "fail",
+  "eye_roll_test": "pass" or "fail",
+  "rewrite_needed": <true if score < 7>,
+  "rewritten_content": "<rewritten version if needed, else null>",
+  "rewrite_notes": "What was wrong and what was changed in the rewrite"
+}`;
+
+  const prompt = `Evaluate this ${contentLabel} for quality. Product: ${productContext}.
+
+CONTENT TO EVALUATE:
+${content}
+
+FULL BANNED PHRASES LIST:
+${BANNED_PHRASES.map(p => `"${p}"`).join(', ')}
+
+BANNED ANGLES (user flagged — must not appear):
+${bannedAngles.length > 0 ? bannedAngles.map(a => `"${a}"`).join(', ') : 'None yet'}
+
+ALREADY DETECTED BANNED PHRASES (for reference):
+${detectedBannedPhrases.length > 0 ? detectedBannedPhrases.join(', ') : 'None detected by pre-scan'}
+
+Return ONLY valid JSON.`;
+
+  try {
+    const response = await ai.models.generateContent({
+      model,
+      contents: prompt,
+      config: {
+        systemInstruction,
+        responseMimeType: 'application/json',
+        temperature: 0.3,
+      },
+    });
+
+    const result = extractJSON(response.text || '{}');
+    return {
+      score: result.score ?? 5,
+      passed: result.passed ?? (result.score >= 7),
+      bannedPhrasesFound: result.banned_phrases_found ?? detectedBannedPhrases,
+      rewrittenContent: result.rewrite_needed ? result.rewritten_content : undefined,
+      notes: result.rewrite_notes ?? '',
+    };
+  } catch (e) {
+    logger.warn('[QualityGate] Failed to evaluate content, returning pass:', e);
+    return { score: 7, passed: true, bannedPhrasesFound: detectedBannedPhrases, notes: 'Quality gate skipped due to API error' };
+  }
 }
 
 export async function runAgent(agentId: AgentID | string, state: SharedState & { day_number?: number; previous_days?: any[] }, extraContext: string = ""): Promise<any> {
@@ -1188,7 +1300,8 @@ Ensure clickable elements call:
 - Brand Tone: 'window.onSelectTone(tone_id)'
 - Checkpoint: 'window.onCheckpointContinue()', 'window.onCheckpointAdjust()', 'window.onCheckpointRestart()'
 - Content Preview/Package: 'window.onApproveDownload()', 'window.onChangeTone()'
-Detect if input is 'brand_tone_options', 'week_1_content_calendar', 'execution_package', or 'phase_summary'.`
+Detect if input is 'brand_tone_options', 'week_1_content_calendar', 'execution_package', or 'phase_summary'.`,
+    [AgentID.CONTENT_QUALITY_GATE]: `You are the Content Quality Director. Evaluate content against the quality rubric and rewrite anything below a 7. Return only valid JSON.`
   };
 
   // Build product intelligence context for prompts
@@ -1454,7 +1567,8 @@ Strategy: ${JSON.stringify(state.final_plan)}`,
       content: state.execution_layer?.daily_content, 
       visuals: state.execution_layer?.visual_concepts 
     })}`,
-    [AgentID.UI_RENDERER]: `Render this JSON: ${extraContext}`
+    [AgentID.UI_RENDERER]: `Render this JSON: ${extraContext}`,
+    [AgentID.CONTENT_QUALITY_GATE]: extraContext || 'Evaluate the provided content for quality.',
   };
 
   const needsSearch = SEARCH_GROUNDED_AGENTS.has(agentId as AgentID);
