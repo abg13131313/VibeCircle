@@ -1,12 +1,191 @@
 import React, { useState } from 'react';
+import type { CinematicBrief } from '../types';
 
 interface ContentViewerProps {
   content: any;
   onClose: () => void;
+  /** Sprint 3: optional cinematic brief for this content piece */
+  cinematicBrief?: CinematicBrief;
 }
 
-export const ContentViewer: React.FC<ContentViewerProps> = ({ content, onClose }) => {
+export const ContentViewer: React.FC<ContentViewerProps> = ({ content, onClose, cinematicBrief }) => {
   const [copied, setCopied] = useState(false);
+  const [briefExpanded, setBriefExpanded] = useState(false);
+
+  // Sprint 3: brief can come from prop or be embedded in the content object
+  const brief: CinematicBrief | undefined = cinematicBrief ?? content?.cinematic_brief;
+
+  /**
+   * Sprint 3: Renders the Image Art Director's CinematicBrief as a collapsible
+   * "Director's Notes" panel. Gives users full transparency into why an image
+   * looks the way it does and gives the creative team the full brief to brief
+   * a human photographer if needed.
+   */
+  const renderCinematicBrief = (b: CinematicBrief) => (
+    <div style={{
+      border: '2px solid #6366F1',
+      borderRadius: '16px',
+      overflow: 'hidden',
+      marginTop: '24px',
+    }}>
+      {/* Header — always visible */}
+      <button
+        onClick={() => setBriefExpanded(prev => !prev)}
+        style={{
+          width: '100%',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          padding: '14px 20px',
+          background: 'linear-gradient(135deg, #6366F1, #8B5CF6)',
+          border: 'none',
+          cursor: 'pointer',
+          color: 'white',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <span style={{ fontSize: '18px' }}>🎬</span>
+          <span style={{ fontWeight: 700, fontSize: '15px' }}>
+            Image Art Director's Brief
+          </span>
+          <span style={{
+            background: 'rgba(255,255,255,0.2)',
+            padding: '2px 10px',
+            borderRadius: '12px',
+            fontSize: '11px',
+            fontWeight: 600,
+          }}>
+            {b.mood_word}
+          </span>
+        </div>
+        <span style={{ fontSize: '18px' }}>{briefExpanded ? '▲' : '▼'}</span>
+      </button>
+
+      {briefExpanded && (
+        <div style={{ padding: '20px', background: '#FAFAFA', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+
+          {/* Mood & Story */}
+          <div style={{ background: 'white', borderRadius: '12px', padding: '16px', border: '1px solid #E5E7EB' }}>
+            <p style={{ margin: '0 0 4px', fontSize: '11px', fontWeight: 700, color: '#6366F1', textTransform: 'uppercase', letterSpacing: '0.8px' }}>
+              Story &amp; Mood
+            </p>
+            <p style={{ margin: '0 0 8px', fontSize: '14px', fontWeight: 600, color: '#111827' }}>{b.mood_sentence}</p>
+            <p style={{ margin: 0, fontSize: '13px', color: '#6B7280', fontStyle: 'italic' }}>{b.story_the_image_tells}</p>
+          </div>
+
+          {/* Technical setup — 2-column grid */}
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+            <div style={{ background: 'white', borderRadius: '12px', padding: '14px', border: '1px solid #E5E7EB' }}>
+              <p style={{ margin: '0 0 6px', fontSize: '11px', fontWeight: 700, color: '#6366F1', textTransform: 'uppercase', letterSpacing: '0.8px' }}>Composition</p>
+              <p style={{ margin: 0, fontSize: '13px', color: '#374151' }}>{b.composition_rule}</p>
+            </div>
+            <div style={{ background: 'white', borderRadius: '12px', padding: '14px', border: '1px solid #E5E7EB' }}>
+              <p style={{ margin: '0 0 6px', fontSize: '11px', fontWeight: 700, color: '#6366F1', textTransform: 'uppercase', letterSpacing: '0.8px' }}>Lighting</p>
+              <p style={{ margin: 0, fontSize: '13px', color: '#374151' }}>{b.lighting_setup}</p>
+            </div>
+            <div style={{ background: 'white', borderRadius: '12px', padding: '14px', border: '1px solid #E5E7EB' }}>
+              <p style={{ margin: '0 0 6px', fontSize: '11px', fontWeight: 700, color: '#6366F1', textTransform: 'uppercase', letterSpacing: '0.8px' }}>Reference</p>
+              <p style={{ margin: 0, fontSize: '13px', color: '#374151' }}>{b.photographer_reference}</p>
+              {b.film_reference && (
+                <p style={{ margin: '4px 0 0', fontSize: '12px', color: '#9CA3AF', fontStyle: 'italic' }}>{b.film_reference}</p>
+              )}
+            </div>
+            <div style={{ background: 'white', borderRadius: '12px', padding: '14px', border: '1px solid #E5E7EB' }}>
+              <p style={{ margin: '0 0 6px', fontSize: '11px', fontWeight: 700, color: '#6366F1', textTransform: 'uppercase', letterSpacing: '0.8px' }}>Platform</p>
+              <p style={{ margin: 0, fontSize: '13px', color: '#374151' }}>{b.platform_spec.dimensions} · {b.platform_spec.aspect_ratio}</p>
+              <p style={{ margin: '4px 0 0', fontSize: '11px', color: '#9CA3AF' }}>{b.platform_spec.text_placement_note}</p>
+            </div>
+          </div>
+
+          {/* Color palette */}
+          <div style={{ background: 'white', borderRadius: '12px', padding: '14px', border: '1px solid #E5E7EB' }}>
+            <p style={{ margin: '0 0 10px', fontSize: '11px', fontWeight: 700, color: '#6366F1', textTransform: 'uppercase', letterSpacing: '0.8px' }}>Colour Palette</p>
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '8px' }}>
+              {[
+                { hex: b.color_palette.background, label: 'BG' },
+                { hex: b.color_palette.primary, label: 'Primary' },
+                { hex: b.color_palette.secondary, label: 'Secondary' },
+                { hex: b.color_palette.accent, label: 'Accent' },
+              ].map(({ hex, label }) => (
+                <div key={hex} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}>
+                  <div style={{ width: '40px', height: '40px', borderRadius: '8px', background: hex, border: '1px solid #E5E7EB' }} />
+                  <span style={{ fontSize: '9px', color: '#9CA3AF', fontWeight: 600 }}>{label}</span>
+                  <span style={{ fontSize: '9px', color: '#6B7280' }}>{hex}</span>
+                </div>
+              ))}
+            </div>
+            <p style={{ margin: 0, fontSize: '12px', color: '#6B7280', fontStyle: 'italic' }}>{b.color_palette.palette_rationale}</p>
+          </div>
+
+          {/* Subject detail */}
+          <div style={{ background: 'white', borderRadius: '12px', padding: '14px', border: '1px solid #E5E7EB' }}>
+            <p style={{ margin: '0 0 8px', fontSize: '11px', fontWeight: 700, color: '#6366F1', textTransform: 'uppercase', letterSpacing: '0.8px' }}>Subject</p>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+              {[
+                ['Demographic', b.subject_detail.demographic],
+                ['Expression', b.subject_detail.expression],
+                ['Body Language', b.subject_detail.body_language],
+                ['Environment', b.subject_detail.environment],
+                b.subject_detail.wardrobe ? ['Wardrobe', b.subject_detail.wardrobe] : null,
+              ].filter(Boolean).map(([key, val]) => (
+                <div key={String(key)}>
+                  <span style={{ fontSize: '10px', fontWeight: 700, color: '#9CA3AF', textTransform: 'uppercase' }}>{key}: </span>
+                  <span style={{ fontSize: '12px', color: '#374151' }}>{String(val)}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Text placement + Avoid */}
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+            <div style={{ background: '#F0FDF4', borderRadius: '12px', padding: '14px', border: '1px solid #BBF7D0' }}>
+              <p style={{ margin: '0 0 6px', fontSize: '11px', fontWeight: 700, color: '#065F46', textTransform: 'uppercase', letterSpacing: '0.8px' }}>Text Placement (safe)</p>
+              <ul style={{ margin: 0, paddingLeft: '16px', fontSize: '12px', color: '#374151' }}>
+                {b.text_overlay_zones.safe_zones.map((z, i) => <li key={i}>{z}</li>)}
+              </ul>
+            </div>
+            <div style={{ background: '#FEF2F2', borderRadius: '12px', padding: '14px', border: '1px solid #FECACA' }}>
+              <p style={{ margin: '0 0 6px', fontSize: '11px', fontWeight: 700, color: '#991B1B', textTransform: 'uppercase', letterSpacing: '0.8px' }}>Avoid</p>
+              <ul style={{ margin: 0, paddingLeft: '16px', fontSize: '12px', color: '#374151' }}>
+                {b.avoid.map((a, i) => <li key={i}>{a}</li>)}
+              </ul>
+            </div>
+          </div>
+
+          {/* Full generation prompt */}
+          <div style={{ background: 'white', borderRadius: '12px', padding: '14px', border: '1px solid #E5E7EB' }}>
+            <p style={{ margin: '0 0 8px', fontSize: '11px', fontWeight: 700, color: '#6366F1', textTransform: 'uppercase', letterSpacing: '0.8px' }}>
+              Image Generation Prompt (copy-paste to AI image tool)
+            </p>
+            <div style={{ background: '#F9FAFB', borderRadius: '8px', padding: '12px', fontSize: '12px', color: '#374151', lineHeight: '1.7', whiteSpace: 'pre-wrap', fontFamily: 'monospace' }}>
+              {b.image_generation_prompt}
+            </div>
+            <button
+              onClick={() => {
+                navigator.clipboard.writeText(b.image_generation_prompt);
+                setCopied(true);
+                setTimeout(() => setCopied(false), 2000);
+              }}
+              style={{
+                marginTop: '10px',
+                background: copied ? '#10B981' : '#6366F1',
+                color: 'white',
+                border: 'none',
+                borderRadius: '8px',
+                padding: '8px 16px',
+                fontSize: '13px',
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              {copied ? '✓ Copied!' : '📋 Copy Prompt'}
+            </button>
+          </div>
+
+        </div>
+      )}
+    </div>
+  );
 
   const copyToClipboard = (text: string) => {
     navigator.clipboard.writeText(text);
@@ -897,6 +1076,8 @@ export const ContentViewer: React.FC<ContentViewerProps> = ({ content, onClose }
 
         <div style={{ clear: 'both', paddingTop: '20px' }}>
           {renderContent()}
+          {/* Sprint 3: Director's Brief — transparent image art direction */}
+          {brief && renderCinematicBrief(brief)}
         </div>
 
         <div style={{

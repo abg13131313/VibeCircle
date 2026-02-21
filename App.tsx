@@ -5,7 +5,7 @@ import { UserInput, AgentProgress, AgentID, SharedState, ProductSnapshot } from 
 import InputForm from './components/InputForm';
 import ProgressTracker from './components/ProgressTracker';
 import StrategyDisplay from './components/StrategyDisplay';
-import { runAgent, compileFinalPlan, sleep, runContentQualityGate } from './services/geminiService';
+import { runAgent, compileFinalPlan, sleep, runContentQualityGate, generateCinematicBriefs } from './services/geminiService';
 import { exportToPDF, getPhaseFilename } from './utils/pdfExport';
 import { DailyContentProgress } from './components/DailyContentProgress';
 import { saveStrategyToLocal } from './utils/localStorage';
@@ -587,6 +587,49 @@ function AppContent({ initialView }: AppContentProps) {
         selectedTone: updatedState.selected_tone
       });
       console.log('💾 Strategy also saved to localStorage with ID:', strategyId);
+
+      // Sprint 3: Generate cinematic briefs for all posts before CP4 review
+      // This runs in the background — if it fails, the workflow continues without briefs
+      try {
+        console.log('🎬 Sprint 3: Generating cinematic image briefs (Image Art Director)...');
+        // completed_days is a flat array — each item IS one post (SINGLE_DAY_CONTENT output).
+        // Inject post_id matching the calendar eventId format so MasterContentCalendar can
+        // look up briefs via cinematicBriefs?.[eventId] where eventId = 'instagram_day_N'.
+        const allPosts = (stateRef.current.daily_content_progress?.completed_days ?? []).map(
+          (day: any) => ({ ...day, post_id: `instagram_day_${day.day_number}` })
+        );
+        if (allPosts.length > 0) {
+          const briefs = await generateCinematicBriefs(allPosts, stateRef.current);
+          // Key by post_id from the brief. Also key by positional post_id as fallback
+          // in case the model didn't faithfully copy the post_id field.
+          const briefsMap: Record<string, any> = {};
+          for (let i = 0; i < briefs.length; i++) {
+            const brief = briefs[i];
+            if (brief?.post_id) briefsMap[brief.post_id] = brief;
+            const positionalKey = allPosts[i]?.post_id;
+            if (positionalKey && !briefsMap[positionalKey]) briefsMap[positionalKey] = brief;
+          }
+          const stateWithBriefs = {
+            ...stateRef.current,
+            execution_layer: {
+              ...stateRef.current.execution_layer,
+              cinematic_briefs: briefsMap,
+            },
+          };
+          setSharedState(stateWithBriefs);
+          // Persist briefs to Supabase alongside execution layer
+          if (currentStrategyId) {
+            await authDb.strategies.update(currentStrategyId, {
+              execution_layer: stateWithBriefs.execution_layer,
+            } as any).catch(console.warn);
+          }
+          console.log(`🎬 Sprint 3: Generated ${briefs.length} cinematic briefs`);
+        } else {
+          console.log('🎬 Sprint 3: No posts found for brief generation — skipping');
+        }
+      } catch (briefError) {
+        console.warn('🎬 Sprint 3: Cinematic brief generation failed (non-fatal):', briefError);
+      }
 
       // Sprint 2: Show Content Batch Review (CP4) before proceeding to roadmap
       console.log('🎯 Sprint 2: Showing Content Batch Review checkpoint...');
@@ -2773,6 +2816,7 @@ Please try again or contact support if the issue persists.`);
                       strategyId={currentStrategyId}
                       brandName={sharedState.user_input?.brand_name || sharedState.user_input?.product?.name}
                       brandLogo={sharedState.user_input?.brand_logo}
+                      cinematicBriefs={sharedState.execution_layer?.cinematic_briefs}
                     />
                   ) : (
                     <div style={{ padding: '60px', textAlign: 'center', color: '#9CA3AF' }}>
