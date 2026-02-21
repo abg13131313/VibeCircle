@@ -8,6 +8,7 @@
  */
 
 import { GoogleGenAI } from "@google/genai";
+import type { CinematicBrief } from "../types";
 
 // Helper to log to both console and terminal
 function log(message: string, ...args: any[]) {
@@ -148,14 +149,36 @@ export async function generateInstagramImageWithNanoBanana(
   visualConcept: any,
   imagePrompt: string, // FIX: Now receives structured prompt, not caption
   brandName?: string,
-  postContent?: any // NEW: Full post content for deriving headline
+  postContent?: any, // NEW: Full post content for deriving headline
+  cinematicBrief?: CinematicBrief // Sprint 3: full director's brief for richer prompt
 ): Promise<{ imageUrl: string; requestId: string }> {
 
   log('============================================');
   log('INSTAGRAM IMAGE GENERATION (Gemini Image)');
   log('============================================');
-  log('[TERMINAL] 🎨 Image prompt received:', imagePrompt.substring(0, 150) + (imagePrompt.length > 150 ? '...' : ''));
-  log('[TERMINAL] 📏 Prompt length:', imagePrompt.length, 'characters');
+
+  // Sprint 3: Prefer cinematic brief prompt over legacy visual_concept prompt
+  const effectivePrompt = cinematicBrief?.image_generation_prompt?.trim() || imagePrompt;
+  const effectiveColors = cinematicBrief
+    ? {
+        primary: cinematicBrief.color_palette.primary,
+        secondary: cinematicBrief.color_palette.secondary,
+        accent: cinematicBrief.color_palette.accent,
+        background: cinematicBrief.color_palette.background,
+      }
+    : visualConcept?.color_palette;
+
+  if (cinematicBrief) {
+    log('[TERMINAL] 🎬 Using CinematicBrief for generation. Mood:', cinematicBrief.mood_word);
+    log('[TERMINAL] 📸 Lighting:', cinematicBrief.lighting_setup);
+    log('[TERMINAL] 🖼️ Composition:', cinematicBrief.composition_rule);
+    log('[TERMINAL] 🎨 Reference:', cinematicBrief.photographer_reference);
+  } else {
+    log('[TERMINAL] 📝 Using legacy visual_concept prompt (no CinematicBrief provided)');
+  }
+
+  log('[TERMINAL] 🎨 Image prompt received:', effectivePrompt.substring(0, 150) + (effectivePrompt.length > 150 ? '...' : ''));
+  log('[TERMINAL] 📏 Prompt length:', effectivePrompt.length, 'characters');
 
   const apiKey = import.meta.env.VITE_GEMINI_API_KEY;
 
@@ -189,26 +212,32 @@ export async function generateInstagramImageWithNanoBanana(
     }
 
     // Extract options for augmentation layer
+    // Sprint 3: CinematicBrief values take precedence over legacy visualConcept fields
     const augmentationOpts = {
       brandName,
-      colors: visualConcept?.color_palette,
-      style: visualConcept?.layout_style || visualConcept?.style,
-      mood: visualConcept?.imagery?.mood || visualConcept?.mood,
-      composition: visualConcept?.composition?.balance,
+      colors: effectiveColors,
+      style: cinematicBrief
+        ? `${cinematicBrief.composition_rule} — ${cinematicBrief.photographer_reference}`
+        : (visualConcept?.layout_style || visualConcept?.style),
+      mood: cinematicBrief
+        ? `${cinematicBrief.mood_word}: ${cinematicBrief.mood_sentence}`
+        : (visualConcept?.imagery?.mood || visualConcept?.mood),
+      composition: cinematicBrief?.composition_rule || visualConcept?.composition?.balance,
       headline, // NEW: Pass derived headline
       subline   // NEW: Pass derived subline
     };
 
     // FIX: Apply Prompt Augmentation Layer (generation-time only, DB unchanged)
-    // Base prompt (imagePrompt) stays verbatim, augmentation appended
-    const augmentedPrompt = buildAugmentedImagePrompt(imagePrompt, augmentationOpts);
+    // Base prompt (effectivePrompt) stays verbatim, augmentation appended
+    const augmentedPrompt = buildAugmentedImagePrompt(effectivePrompt, augmentationOpts);
 
-    // FIX: Configurable temperature for consistency (default 0.3 for brand visuals)
-    const BRAND_IMAGE_TEMPERATURE = 0.3; // Lower = more consistent, less random
-    
+    // Sprint 3: CinematicBriefs use higher temperature for artistic variety
+    const BRAND_IMAGE_TEMPERATURE = cinematicBrief ? 0.5 : 0.3;
+
     log('[TERMINAL] 🚀 Calling Gemini gemini-2.5-flash-image for image generation...');
-    log('[TERMINAL] 📏 Base prompt length:', imagePrompt.length, 'characters');
-    log('[TERMINAL] 🔧 Augmented prompt length:', augmentedPrompt.length, 'characters (+' + (augmentedPrompt.length - imagePrompt.length) + ' chars augmentation)');
+    log('[TERMINAL] 📏 Base prompt length:', effectivePrompt.length, 'characters');
+    log('[TERMINAL] 🔧 Augmented prompt length:', augmentedPrompt.length, 'characters (+' + (augmentedPrompt.length - effectivePrompt.length) + ' chars augmentation)');
+    log('[TERMINAL] 🌡️ Temperature:', BRAND_IMAGE_TEMPERATURE, cinematicBrief ? '(elevated for cinematic variety)' : '(low for brand consistency)');
     log('[TERMINAL] 📝 Augmented prompt preview (first 200 chars):', augmentedPrompt.substring(0, 200) + '...');
     log('[TERMINAL] 🎯 Temperature:', BRAND_IMAGE_TEMPERATURE, '(low for consistency)');
     

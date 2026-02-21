@@ -3,6 +3,7 @@ import { authDb } from '../src/services/authDatabase';
 import { colors } from '../src/styles/colors';
 import { generateInstagramImageWithNanoBanana, downloadImageFromUrl } from '../services/nanoBananaService';
 import { jobQueue } from '../src/services/jobQueue';
+import type { CinematicBrief } from '../types';
 
 interface ContentCalendarProps {
   roadmap: any;
@@ -11,6 +12,8 @@ interface ContentCalendarProps {
   strategyId?: string | null;  // Add strategyId to fetch content from Supabase
   brandName?: string;  // Brand name for logo
   brandLogo?: string;  // Brand logo URL
+  /** Sprint 3: cinematic briefs keyed by post_id for art-director-quality image generation */
+  cinematicBriefs?: Record<string, CinematicBrief>;
 }
 
 interface CalendarEvent {
@@ -36,7 +39,8 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
   onGenerateChannel,
   strategyId,
   brandName,
-  brandLogo
+  brandLogo,
+  cinematicBriefs,
 }) => {
   const [viewMode, setViewMode] = useState<'calendar' | 'list'>('calendar');
   const [filterChannel, setFilterChannel] = useState<string>('all');
@@ -252,15 +256,24 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
         return null;
       }
 
-      console.log('[TERMINAL] 🎨 Using image generation prompt:', imagePrompt.substring(0, 150) + '...');
-      console.log('[TERMINAL] 📊 Prompt source:', content?.visual_concept?.image_generation_prompt ? 'visual_concept.image_generation_prompt' : 'caption (fallback)');
+      // Sprint 3: prefer cinematic brief when available (keyed by post_id or event_id)
+      const brief = cinematicBriefs?.[eventId] ?? cinematicBriefs?.[content?.post_id];
+      if (brief) {
+        console.log('[TERMINAL] 🎬 CinematicBrief found for', eventId, '— using art-director prompt. Mood:', brief.mood_word);
+      } else {
+        console.log('[TERMINAL] 📊 No CinematicBrief found — falling back to visual_concept prompt');
+      }
 
-      // Generate image
+      console.log('[TERMINAL] 🎨 Using image generation prompt:', imagePrompt.substring(0, 150) + '...');
+      console.log('[TERMINAL] 📊 Prompt source:', brief ? 'CinematicBrief (Sprint 3)' : content?.visual_concept?.image_generation_prompt ? 'visual_concept.image_generation_prompt' : 'caption (fallback)');
+
+      // Generate image — pass cinematic brief as 5th arg when available
       const result = await generateInstagramImageWithNanoBanana(
         content?.visual_concept,
         imagePrompt,
         brandName,
-        content
+        content,
+        brief
       );
 
       console.log('[TERMINAL] ✅ Image generated successfully:', result.requestId);
@@ -387,15 +400,24 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
         return;
       }
       
-      console.log('[TERMINAL] 🎨 Using image generation prompt:', imagePrompt.substring(0, 150) + (imagePrompt.length > 150 ? '...' : ''));
-      console.log('[TERMINAL] 📊 Prompt source:', content?.visual_concept?.image_generation_prompt ? 'visual_concept.image_generation_prompt' : 'caption (fallback)');
+      // Sprint 3: look up cinematic brief for the selected event
+      const eventBrief = selectedEvent
+        ? (cinematicBriefs?.[selectedEvent.id] ?? cinematicBriefs?.[content?.post_id])
+        : undefined;
+      if (eventBrief) {
+        console.log('[TERMINAL] 🎬 CinematicBrief found — using art-director prompt. Mood:', eventBrief.mood_word);
+      }
 
-      // NEW: Pass full post content for headline derivation
+      console.log('[TERMINAL] 🎨 Using image generation prompt:', imagePrompt.substring(0, 150) + (imagePrompt.length > 150 ? '...' : ''));
+      console.log('[TERMINAL] 📊 Prompt source:', eventBrief ? 'CinematicBrief (Sprint 3)' : content?.visual_concept?.image_generation_prompt ? 'visual_concept.image_generation_prompt' : 'caption (fallback)');
+
+      // Pass cinematic brief as 5th arg when available
       const result = await generateInstagramImageWithNanoBanana(
         content?.visual_concept,
-        imagePrompt, // FIX: Pass the structured prompt, not caption
+        imagePrompt,
         brandName,
-        content // NEW: Pass full content for deriving on-image headline/subline
+        content,
+        eventBrief
       );
 
       console.log('[TERMINAL] ✅ Image generated successfully:', result.requestId);

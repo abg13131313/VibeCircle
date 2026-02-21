@@ -242,6 +242,12 @@ export interface SharedState {
     daily_content?: any;
     visual_concepts?: any;
     final_package?: any;
+    /**
+     * Sprint 3: Cinematic briefs keyed by post_id.
+     * Populated by generateCinematicBriefs() after daily_content is ready.
+     * Each brief is a full director's brief for AI image generation.
+     */
+    cinematic_briefs?: Record<string, CinematicBrief>;
   };
   rendered_html?: string;
   daily_content_progress?: {
