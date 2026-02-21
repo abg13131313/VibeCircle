@@ -453,7 +453,7 @@ function AppContent({ initialView }: AppContentProps) {
     if (phaseNum === 0 || phaseNum === 1) {
       saveVersionToHistory('phase1', stateRef.current.phase_1_outputs);
       setSharedState(prev => ({ ...prev, phase_1_outputs: {}, product_snapshot: null, rendered_html: '' }));
-      const resetIds = [AgentID.ORCHESTRATOR, AgentID.MARKET_INTEL, AgentID.COMPETITOR_ANALYSIS, AgentID.AUDIENCE_DISCOVERY, AgentID.CHANNEL_INTEL, AgentID.TREND_DETECTION];
+      const resetIds = [AgentID.ORCHESTRATOR, AgentID.MARKET_INTEL, AgentID.COMPETITOR_ANALYSIS, AgentID.AUDIENCE_DISCOVERY, AgentID.CHANNEL_INTEL, AgentID.TREND_DETECTION, AgentID.VOICE_OF_CUSTOMER];
       resetIds.forEach(id => updateAgent(id, { status: 'pending', error: undefined, output: undefined }));
       if (currentStrategyId) {
         resumeOrchestration(inputData, currentStrategyId);
@@ -1776,6 +1776,12 @@ Please try again or contact support if the issue persists.`);
           console.error(`Agent ${id} failed:`, e.message);
           updateAgent(id, { status: 'error', error: e.message });
           state.phase_1_outputs[AGENT_KEY_MAP[id] || id] = null;
+          // Persist the failed state so the DB reflects which agents ran (even if null)
+          if (strategyIdRef) {
+            await authDb.strategies.update(strategyIdRef, {
+              phase_1_outputs: { ...state.phase_1_outputs }
+            }).catch(dbErr => console.error('Failed to persist error state to DB:', dbErr));
+          }
         }
 
         await sleep(5000);
@@ -2167,7 +2173,7 @@ Please try again or contact support if the issue persists.`);
                 if (phaseNum === 0 || phaseNum === 1) {
                   // Reset orchestrator + phase 1 agents and re-run full pipeline
                   setSharedState(prev => ({ ...prev, phase_1_outputs: {}, product_snapshot: null, rendered_html: '' }));
-                  const resetIds = [AgentID.ORCHESTRATOR, AgentID.MARKET_INTEL, AgentID.COMPETITOR_ANALYSIS, AgentID.AUDIENCE_DISCOVERY, AgentID.CHANNEL_INTEL, AgentID.TREND_DETECTION];
+                  const resetIds = [AgentID.ORCHESTRATOR, AgentID.MARKET_INTEL, AgentID.COMPETITOR_ANALYSIS, AgentID.AUDIENCE_DISCOVERY, AgentID.CHANNEL_INTEL, AgentID.TREND_DETECTION, AgentID.VOICE_OF_CUSTOMER];
                   resetIds.forEach(id => updateAgent(id, { status: 'pending', error: undefined, output: undefined }));
                   if (currentStrategyId) {
                     resumeOrchestration(inputData, currentStrategyId);
