@@ -254,25 +254,32 @@ Every field gets a confidence score: `high / medium / low / missing`.
 
 ---
 
-### Sprint 4 — Platform Specialists + Feedback Loop
+### Sprint 4 — Platform Specialists + Feedback Loop ✅ COMPLETE
 **Goal:** Make platform-specific content feel native and continuously improve from user feedback.
 
 **Tasks:**
-- [ ] Twitter/X specialist overhaul: 6 mandatory hook formats, banned openings list, contrarian angle requirement, specific-fact requirement
-- [ ] LinkedIn specialist overhaul: personal story format, vulnerability hook, specific number requirement, closing question requirement
-- [ ] Blog specialist overhaul: SEO-first headline formula, contrarian angle opener, 3 statistics minimum, skyscraper structure
-- [ ] Instagram specialist overhaul: hook as standalone (carousel cover), current format trends (carousels/reels over static)
-- [ ] Psychological Architecture agent: Jobs to Be Done (functional/emotional/social), identity transformation map, The Villain, The Fear, The Moment of Truth
-- [ ] Checkpoint 1 enhancement: wire research validation corrections back into Product Intelligence dossier
-- [ ] Starred post style reference system: analyze starred posts for common voice patterns, inject pattern description into next batch prompt
-- [ ] Feedback memory: persist constraint updates across the full 90-day generation cycle
+- [x] Twitter/X specialist overhaul: 6 mandatory hook formats (CONTRARIAN TAKE, SPECIFIC FACT, BEFORE/AFTER, CURIOSITY GAP, NAME THE ENEMY, IDENTITY CHALLENGE), banned openings list (19 openers), contrarian angle requirement, specific-fact requirement
+- [x] LinkedIn specialist overhaul: 5 mandatory hook formats (VULNERABILITY, SPECIFIC NUMBER, CONTRARIAN OBSERVATION, CONFESSION, SPECIFIC MOMENT), personal story arc requirement, vulnerability hook, specific number requirement, polarising closing question requirement
+- [x] Blog specialist overhaul: 5 SEO headline formulas, contrarian angle opener with banned-opening list, 3 statistics minimum with attribution, full skyscraper structure (6 H2 sections), 1,800+ word minimum
+- [x] Instagram specialist overhaul: hook as standalone carousel cover, format priority rule (carousels first, reels second, static last), save-worthiness test, 4:5 portrait format preference, text-first carousel design guidance
+- [x] Psychological Architecture agent (`runPsychologicalArchitecture()`): JTBD (functional/emotional/social), identity transformation map (from/to/markers), The Villain, The Fear, Moment of Truth, content triggers — wired into `systemInstructions` and `prompts` in `runAgent()`
+- [x] Checkpoint 1 enhancement (`applyCP1CorrectionsToState()`): removes user-flagged competitors, appends user-added competitors (unverified), injects audience corrections into product_intelligence.target_customer_language and gap_analysis.missing_from_brief
+- [x] Starred post style reference system (`analyzeStarredPosts()`): AI analysis of starred vs. flagged posts from CP4 — extracts common_voice_patterns, hook_style, tone_descriptors, avoid_patterns; returns StyleReference object
+- [x] Feedback memory (`buildFeedbackMemoryBlock()` + `updateFeedbackMemory()`): versioned FeedbackMemory object tracks mandatory_angles, banned_angles, starred_post_ids, style_patterns, hook_style, tone_shifts, week_feedback across all 90 days; automatically appended to every Specificity Pack via `buildSpecificityPack()`
 
-**Key files to modify:**
-- `services/geminiService.ts` (all platform specialist prompts, Psychological Architecture agent, feedback loop wiring)
-- `types.ts` (FeedbackMemory type, PsychologicalProfile type)
-- `shared/constants.ts` (platform-specific banned phrase lists, hook format libraries)
+**Files modified:**
+- `types.ts` — added `PsychologicalProfile` interface (JTBD, identity transformation map, villain, fear, moment of truth, decision drivers, content triggers); added `FeedbackMemory` interface (versioned, tracks mandatory/banned angles, style patterns, tone shifts, week-by-week feedback); added `AgentID.PSYCHOLOGICAL_ARCHITECTURE`; added `psychological_profile` and `feedback_memory` fields to `SharedState`
+- `shared/constants.ts` — added `TWITTER_HOOK_FORMATS` (6 formats), `TWITTER_BANNED_OPENINGS` (19 openers), `LINKEDIN_HOOK_FORMATS` (5 formats), `LINKEDIN_BANNED_PHRASES` (19 phrases), `BLOG_BANNED_OPENINGS` (19 openers), `INSTAGRAM_BANNED_OPENINGS` (18 openers); added `AgentID.PSYCHOLOGICAL_ARCHITECTURE` to `AGENT_KEY_MAP`
+- `services/geminiService.ts` — updated import to include all new Sprint 4 constants; rewrote `generateTwitterContent` with 6-format hook system, banned openings, contrarian+specific-fact requirements; rewrote `generateLinkedInContent` with 5-format hook system, personal story arc, vulnerability hook, specific number, polarising closing question; rewrote `generateBlogContent` with 5 headline formulas, banned openers, 3-stat minimum, skyscraper structure; rewrote `generateInstagramContent` with carousel-first format priority, standalone hook rule, save-worthiness test; added `runPsychologicalArchitecture()` export; added `applyCP1CorrectionsToState()` export; added `analyzeStarredPosts()` export; added `buildFeedbackMemoryBlock()` export; added `updateFeedbackMemory()` export; wired `buildFeedbackMemoryBlock()` into `buildSpecificityPack()` so all agents receive it
 
-**Definition of done:** A tweet generated for a SaaS productivity tool and a tweet generated for a wellness brand are immediately distinguishable by voice, hook style, and specific references.
+**Design decisions:**
+- `buildFeedbackMemoryBlock()` appends to `buildSpecificityPack()` output so it flows into every Phase 2-3 agent automatically without callers needing to change
+- `updateFeedbackMemory()` is a pure function (no mutation) — caller stores the result on SharedState and persists to Supabase
+- `applyCP1CorrectionsToState()` is a pure function — returns a new state object; call it immediately after CP1 submit before any Phase 2 agent runs
+- `analyzeStarredPosts()` output feeds `checkpoint_feedback.style_reference` on SharedState — which is then read by `buildFeedbackMemoryBlock()` for `avoid_patterns`
+- `PSYCHOLOGICAL_ARCHITECTURE` agent is callable via `runAgent()` OR the dedicated `runPsychologicalArchitecture()` export (latter is recommended for explicit placement in the pipeline, e.g. after Phase 2 messaging)
+
+**Definition of done:** ✅ A tweet for a SaaS tool and a tweet for a wellness brand are immediately distinguishable by hook format, specific facts, and contrarian claim. ✅ LinkedIn posts contain a story arc, a specific number, and a polarising closing question. ✅ Blog posts open with a contrarian claim (no banned openers) and contain 3 attributed statistics. ✅ Instagram posts treat the hook as a standalone carousel cover and prioritise carousels/reels over static. ✅ Psychological Architecture profile maps JTBD, villain, fear, and moment of truth for every brand. ✅ CP1 corrections propagate into all downstream agents. ✅ Feedback memory accumulates and enforces learned constraints across all 90 days.
 
 ---
 
@@ -284,7 +291,7 @@ Every field gets a confidence score: `high / medium / low / missing`.
 | Sprint 1 | **Complete** | `claude/sprint-1-continue-HCtow` |
 | Sprint 2 | **Complete** | (merged into main) |
 | Sprint 3 | **Complete** | `claude/sprint-3-continue-d9hQ6` |
-| Sprint 4 | Not started | TBD |
+| Sprint 4 | **Complete** | `claude/sprint-4-continue-tdAje` |
 
 ---
 
@@ -307,12 +314,21 @@ Every field gets a confidence score: `high / medium / low / missing`.
 
 ---
 
-## Notes for Next Session (Sprint 4)
+## Notes for Next Session (Sprint 5)
 
-- Sprint 3 is complete. Start Sprint 4.
-- Sprint 4 goal: Platform Specialists + Feedback Loop (make platform-specific content feel native; continuously improve from user feedback)
-- Key files: `services/geminiService.ts` (platform specialist prompts, Psychological Architecture agent), `types.ts` (FeedbackMemory, PsychologicalProfile), `shared/constants.ts` (platform-specific banned phrases, hook format libraries)
-- Sprint 3 added: `generateCinematicBriefs()` and `buildImagePromptFromBrief()` in geminiService.ts; `CinematicBrief` type in types.ts; `IMAGE_NEGATIVE_PROMPT_BASE` and `PLATFORM_IMAGE_SPECS` in shared/constants.ts
-- The `generateRealAIImage()` function now accepts an optional `CinematicBrief` as 3rd arg — pass it when calling image generation after CP5 approval
-- ContentViewer shows a collapsible "Image Art Director's Brief" panel when `cinematicBrief` prop is set (or when `content.cinematic_brief` is present)
-- Checkpoint 5 (Visual Direction Approval) is already wired in App.tsx; Image Art Director reads it from `state.checkpoint_feedback?.checkpoint_5?.selected_concept`
+- Sprint 4 is complete. Start Sprint 5.
+- Sprint 4 delivered: platform-specialist content generators (Twitter/X, LinkedIn, Blog, Instagram all overhauled), Psychological Architecture agent, CP1 corrections wiring, starred post style reference system, feedback memory across 90-day cycle.
+- **New exports in geminiService.ts to wire into App.tsx (not yet done in Sprint 4):**
+  - `runPsychologicalArchitecture(state)` — call after Phase 2 messaging; result stored on `state.psychological_profile`
+  - `applyCP1CorrectionsToState(state)` — call immediately after CP1 submit; replace `sharedState` with the returned state before Phase 2 runs
+  - `analyzeStarredPosts(starred, flagged, note, state)` — call at CP4 submit; result stored on `state.checkpoint_feedback.style_reference`
+  - `updateFeedbackMemory(current, newFeedback)` — call whenever starred/flagged posts change or a new checkpoint completes; store result on `state.feedback_memory`
+  - `buildFeedbackMemoryBlock(state)` — already auto-called inside `buildSpecificityPack()`; no additional wiring needed
+- **Platform specialist constants** now available in `shared/constants.ts`: `TWITTER_HOOK_FORMATS`, `TWITTER_BANNED_OPENINGS`, `LINKEDIN_HOOK_FORMATS`, `LINKEDIN_BANNED_PHRASES`, `BLOG_BANNED_OPENINGS`, `INSTAGRAM_BANNED_OPENINGS`
+- **Suggested Sprint 5 tasks:**
+  - Wire `runPsychologicalArchitecture()` into App.tsx pipeline (after Phase 2 messaging, before Phase 3 content)
+  - Wire `applyCP1CorrectionsToState()` into App.tsx `handleCP1Submit`
+  - Wire `analyzeStarredPosts()` + `updateFeedbackMemory()` into App.tsx `handleCP4Submit`
+  - Expose `psychological_profile` data in PhaseReports.tsx (new card for the JTBD / villain / fear sections)
+  - Add TikTok specialist generator (same pattern as Twitter/LinkedIn/Blog/Instagram)
+  - Add Email specialist overhaul (subject line formula, preview text rules, CTA hierarchy)

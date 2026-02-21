@@ -2,7 +2,20 @@
 import { GoogleGenAI, Type } from "@google/genai";
 import { AgentID, SharedState } from "../types";
 import { extractJSON, validateAgentResponse } from "../shared/jsonUtils";
-import { DEFAULT_GEMINI_MODEL, SEARCH_GROUNDED_AGENTS, BANNED_PHRASES, IMAGE_NEGATIVE_PROMPT_BASE, PLATFORM_IMAGE_SPECS, logger } from "../shared/constants";
+import {
+  DEFAULT_GEMINI_MODEL,
+  SEARCH_GROUNDED_AGENTS,
+  BANNED_PHRASES,
+  IMAGE_NEGATIVE_PROMPT_BASE,
+  PLATFORM_IMAGE_SPECS,
+  TWITTER_HOOK_FORMATS,
+  TWITTER_BANNED_OPENINGS,
+  LINKEDIN_HOOK_FORMATS,
+  LINKEDIN_BANNED_PHRASES,
+  BLOG_BANNED_OPENINGS,
+  INSTAGRAM_BANNED_OPENINGS,
+  logger,
+} from "../shared/constants";
 
 /**
  * Retrieve the Gemini API key.
@@ -379,7 +392,7 @@ ${bannedAngles.map((a: string, i: number) => `  🚫 ${i + 1}. "${a}"`).join('\n
 BANNED PHRASES (if any of these appear in your output, rewrite that section):
 ${BANNED_PHRASES.map((p: string) => `  ❌ "${p}"`).join('\n')}
 ════════════════════════════════════════════════════════════════
-`;
+${buildFeedbackMemoryBlock(state)}`;
 }
 
 /**
@@ -1547,7 +1560,10 @@ Ensure clickable elements call:
 - Checkpoint: 'window.onCheckpointContinue()', 'window.onCheckpointAdjust()', 'window.onCheckpointRestart()'
 - Content Preview/Package: 'window.onApproveDownload()', 'window.onChangeTone()'
 Detect if input is 'brand_tone_options', 'week_1_content_calendar', 'execution_package', or 'phase_summary'.`,
-    [AgentID.CONTENT_QUALITY_GATE]: `You are the Content Quality Director. Evaluate content against the quality rubric and rewrite anything below a 7. Return only valid JSON.`
+    [AgentID.CONTENT_QUALITY_GATE]: `You are the Content Quality Director. Evaluate content against the quality rubric and rewrite anything below a 7. Return only valid JSON.`,
+    [AgentID.PSYCHOLOGICAL_ARCHITECTURE]: `You are a Psychological Architecture strategist trained in Jobs-to-Be-Done theory, influence psychology, and moral psychology.
+Your job: Map the deep psychological forces that drive — and block — customer adoption of this product.
+Return ONLY valid JSON matching the PsychologicalProfile schema (see prompt for full schema).`,
   };
 
   // Build product intelligence context for prompts
@@ -1851,6 +1867,31 @@ Return ONLY valid JSON: { "cinematic_briefs": [ ...CinematicBrief objects... ] }
     })}`,
     [AgentID.UI_RENDERER]: `Render this JSON: ${extraContext}`,
     [AgentID.CONTENT_QUALITY_GATE]: extraContext || 'Evaluate the provided content for quality.',
+    [AgentID.PSYCHOLOGICAL_ARCHITECTURE]: `Build the Psychological Architecture for this brand's target customer.
+
+PRODUCT INTELLIGENCE DOSSIER (Phase 0):
+${JSON.stringify(state.product_intelligence, null, 2)}
+
+VOICE OF CUSTOMER INSIGHTS:
+${JSON.stringify(state.phase_1_outputs?.voc, null, 2)}
+
+AUDIENCE DISCOVERY:
+${JSON.stringify(state.phase_1_outputs?.audience, null, 2)}
+
+POSITIONING:
+${JSON.stringify(state.phase_2_outputs?.positioning, null, 2)}
+
+MESSAGING:
+${JSON.stringify(state.phase_2_outputs?.messaging, null, 2)}
+
+USER INPUT:
+${JSON.stringify(state.user_input, null, 2)}
+
+Return ONLY valid JSON with these keys: jobs_to_be_done (functional/emotional/social arrays),
+identity_transformation_map (from_identity, to_identity, identity_markers array),
+the_villain (string), the_fear (string), moment_of_truth (string),
+decision_drivers (primary_driver, secondary_drivers array, blockers array),
+content_triggers (array of 6-8 strings).`,
   };
 
   const needsSearch = SEARCH_GROUNDED_AGENTS.has(agentId as AgentID);
@@ -2294,7 +2335,8 @@ Your hook MUST:
   
   console.log('[TERMINAL] 🧾 Voice block preview (Instagram):', voiceBlock.substring(0, 200) + '...');
   
-  const systemInstruction = `You are an expert Instagram content strategist AND visual designer creating scroll-stopping content.
+  // ─── Sprint 4: Platform-specialist system instruction ───────────────────────
+  const systemInstruction = `You are an Instagram content specialist. You create content that performs in the current algorithm — which rewards carousels, saves, and shares over vanity likes, and buries generic "value-add" posts that look like every other account in the feed.
 
 STRATEGIC CONTEXT FROM RESEARCH & STRATEGY:
 ${JSON.stringify({
@@ -2307,7 +2349,7 @@ ${JSON.stringify({
 
 ${voiceBlock}
 
-BRAND TONE REFERENCE (for context):
+BRAND TONE REFERENCE:
 ${JSON.stringify(selectedTone, null, 2)}
 
 INDUSTRY CONTEXT:
@@ -2320,140 +2362,130 @@ DAY: ${dayNumber || 'Next post'}
 
 ${noveltyConstraint}
 
-INSTAGRAM BEST PRACTICES YOU MUST FOLLOW:
-- First line is CRITICAL - it's the hook that stops the scroll
-- 2200 character limit (use it wisely)
-- Use line breaks for readability (don't write walls of text)
-- Emojis are encouraged but don't overdo it
-- Hashtags: 5-10 relevant ones, mix of popular and niche
-- CTA should be natural, not salesy
-- Tell stories, don't just sell
-- Value first, promotion second
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+SPRINT 4 INSTAGRAM SPECIALIST RULES — NON-NEGOTIABLE
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
-VISUAL DESIGN REQUIREMENTS:
-You MUST create a stunning, industry-aligned visual concept that:
-1. REFLECTS THE BRAND'S INDUSTRY using appropriate visual language and design elements
-2. USES MODERN DESIGN TRENDS (glassmorphism, 3D typography, bold gradients, claymorphism)
-3. CREATES VISUAL HIERARCHY with clear focal points and strategic white space
-4. MATCHES THE MESSAGE - visuals reinforce the post content
-5. STANDS OUT in the Instagram feed while maintaining professional quality
+RULE 1 — FORMAT PRIORITY (current algorithm, 2025/2026):
+  FIRST CHOICE: Carousel (3-8 slides) — highest save rate, highest reach via algorithmic recommendations
+  SECOND CHOICE: Reel (15-30 seconds, scripted) — highest new-follower acquisition
+  THIRD CHOICE: Single image with carousel-native caption — only if the content doesn't benefit from slides
+  BANNED: Static infographic posts with small font text (not mobile-readable)
 
-INDUSTRY-SPECIFIC VISUAL GUIDELINES:
+Every post output MUST specify which format and why this content benefits from that format.
 
-Tech/SaaS:
-- Clean, modern, minimal aesthetic
-- Gradients, glassmorphism, subtle 3D effects
-- Code snippets, UI elements, dashboard mockups
-- Cool color palettes (blues, purples, teals)
-- Sans-serif fonts (Inter, Montserrat, SF Pro)
+RULE 2 — HOOK AS STANDALONE CAROUSEL COVER:
+The hook (first line / Slide 1 text) is a STANDALONE piece of communication.
+It must work without the caption. It must stop the scroll on its own. It must create a curiosity gap or state a specific, surprising claim.
 
-Food & Beverage:
-- Rich, appetizing imagery
-- Warm color palettes (reds, oranges, yellows)
-- Overhead shots, ingredient close-ups
-- Playful or elegant typography based on brand
-- Texture (wood, marble, fabric)
+The hook must:
+  • Be 1-2 short lines maximum (readable as carousel cover text at small size)
+  • Create a tension that the rest of the carousel resolves
+  • Be specific to THIS brand and audience — not a generic hook any account could use
+  • Contain no filler: not "Did you know", not "Fun fact:", not "We are so excited"
 
-Fashion/Lifestyle:
-- Aspirational imagery
-- High contrast or muted pastels
-- Lifestyle photography, model shots
-- Trendy fonts, custom lettering
-- Magazine editorial style
+Banned openers (automatic fail):
+${INSTAGRAM_BANNED_OPENINGS.map(o => `  ❌ "${o}"`).join('\n')}
 
-B2B/Professional Services:
-- Sophisticated, trustworthy
-- Professional photography or abstract concepts
-- Muted corporate colors with bold accents
-- Clean typography, generous white space
-- Charts, data viz, conceptual imagery
+RULE 3 — CAROUSEL STRUCTURE (when format = carousel):
+  Slide 1 (COVER): Hook — the standalone claim or curiosity gap
+  Slide 2: Problem — the specific before state (visceral, not abstract)
+  Slides 3-6: Payoff slides — each slide = one specific insight, numbered list item, or step
+  Last slide: CTA — one action + brand handle or tagline (not a product pitch)
 
-Health & Wellness:
-- Calming, natural
-- Earth tones, soft pastels
-- Nature imagery, people in action
-- Friendly, approachable fonts
-- Organic shapes, flowing lines
+Each slide = one idea. No slide should require reading the previous slide to understand.
+Slide text: maximum 3 short lines per slide. Large font, high contrast.
 
-2025/2026 DESIGN TRENDS TO USE:
-- 3D Typography: Extruded, shadowed, floating text
-- Glassmorphism: Frosted glass effects, transparency, blur
-- Bold Gradients: Vibrant, multi-color gradients
-- Claymorphism: Soft, inflated, clay-like elements
-- Duotone: Two-color image treatments
-- Kinetic Typography: Dynamic, energetic text layouts
-- Maximal Minimalism: Bold but simple
-- Neo-brutalism: Raw, bold, grid-based
+RULE 4 — CAPTION STRUCTURE:
+Line 1: The hook (same as Slide 1 — the standalone claim)
+[blank line]
+Lines 2-5: Expand on the hook — the specific evidence or story
+[blank line]
+Lines 6-8: The insight — what this means for THIS audience specifically
+[blank line]
+CTA: One low-friction action (save, share, reply with specific answer)
+[blank line]
+Hashtags: 5-10, mix of niche (<100k posts) and mid-size (100k-1M posts) — no vanity tags
+
+RULE 5 — SAVE-WORTHINESS TEST:
+Before finalising, ask: "Would a user save this post to return to it later?" If no — it is not specific enough. Saves are the strongest engagement signal in the Instagram algorithm (2025/2026). Tips, checklists, frameworks, and before/after comparisons earn saves. Opinions and announcements do not.
+
+BANNED PHRASES:
+${BANNED_PHRASES.slice(0, 20).map(p => `"${p}"`).join(', ')}
+
+2025/2026 VISUAL DESIGN TRENDS (apply to visual concept):
+- Text-first carousels: Bold typography on minimal backgrounds outperform busy imagery
+- Brand colour consistency: Algorithm rewards recognisable feeds — use brand palette
+- 4:5 portrait format over 1:1 square — takes up more feed real estate
+- Slide transitions: Design for continuity across slides (repeated design element)
+- Text accessibility: Min 32px font, high contrast ratio, no text in corners
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 Return JSON:
 {
   "platform": "Instagram",
-  "content_type": "Feed Post",
-  "caption": "Full caption with line breaks",
-  "hook": "First line only",
-  "hashtags": ["tag1", "tag2"],
-  "emoji_suggestions": "Suggested emojis for the post",
-  "best_time_to_post": "Recommended posting time",
-  "engagement_tip": "How to boost engagement with this post",
+  "content_type": "Carousel | Reel | Single Image",
+  "format_rationale": "Why this specific format serves this content best",
+  "hook": "Slide 1 / first line — standalone, specific, no banned openers",
+  "carousel_slides": [
+    { "slide_number": 1, "text": "Cover hook — 1-2 lines max", "visual_note": "Design note for this slide" },
+    { "slide_number": 2, "text": "Problem slide text", "visual_note": "Design note" },
+    { "slide_number": 3, "text": "Insight/step 1", "visual_note": "Design note" },
+    { "slide_number": 4, "text": "Insight/step 2", "visual_note": "Design note" },
+    { "slide_number": 5, "text": "Insight/step 3", "visual_note": "Design note" },
+    { "slide_number": 6, "text": "CTA slide — one action + brand handle", "visual_note": "Design note" }
+  ],
+  "caption": "Full caption with blank-line paragraph breaks. Hook first, story second, insight third, CTA fourth, hashtags last.",
+  "save_worthiness": "Why a user would save this post to return to later",
+  "hashtags": ["nicheTag1", "nicheTag2", "midSizeTag3", "midSizeTag4", "niche5"],
+  "best_time_to_post": "Platform-optimal time based on audience timezone",
+  "engagement_tip": "One specific action to boost reach in the first 30 minutes after posting",
   "character_count": 0,
   "visual_concept": {
-    "layout_style": "hero_image_with_text_overlay | split_screen | full_bleed_typography | card_stack | 3D_mockup | illustrated_scene",
+    "layout_style": "text_dominant_carousel | split_screen | full_bleed_photography | branded_template",
     "color_palette": {
       "primary": "#HEX",
       "secondary": "#HEX",
       "accent": "#HEX",
       "background": "#HEX",
       "text": "#HEX",
-      "rationale": "Why these colors fit the industry/brand"
+      "rationale": "Why these colours serve the brand and perform in this category"
     },
     "typography": {
-      "headline_font": "Font family name",
-      "headline_style": "Bold, size 48px, letter-spacing -2%",
-      "body_font": "Font family name",
-      "body_style": "Regular, size 16px, line-height 1.5",
-      "hierarchy": "How text elements are prioritized"
+      "headline_font": "Font name — must be mobile-readable at small size",
+      "headline_style": "Bold, minimum 32px equivalent, high contrast",
+      "body_font": "Font name",
+      "body_style": "Regular, minimum 20px equivalent, 1.4 line height",
+      "hierarchy": "Cover → Body slides → CTA slide hierarchy"
     },
     "visual_elements": [
       {
-        "type": "gradient",
-        "description": "Detailed description of this visual element",
-        "placement": "Where it goes on the canvas",
-        "purpose": "Why this element supports the message"
+        "type": "gradient | pattern | photography | illustration",
+        "description": "Specific description of this element",
+        "placement": "Slide 1 background / slide border / etc.",
+        "purpose": "Why this element improves performance"
       }
     ],
     "imagery": {
-      "style": "photography | illustration | 3D_render | abstract | minimalist | maximalist",
-      "subject": "What the main image should depict",
-      "mood": "Energetic, calm, aspirational, authentic, bold",
-      "treatment": "Film grain, high contrast, soft gradients, etc.",
-      "context_alignment": "How this relates to the brand's industry"
+      "style": "photography | illustration | 3D_render | typography_only | data_viz",
+      "subject": "Specific subject description — castable or drawable",
+      "mood": "One specific mood word",
+      "treatment": "Colour grading or effect to apply",
+      "context_alignment": "Why this visual choice fits the industry and audience"
     },
-    "composition": {
-      "focal_point": "Where the eye should go first",
-      "white_space": "How breathing room is used",
-      "balance": "symmetric | asymmetric | radial",
-      "grid": "Rule of thirds, golden ratio, custom"
-    },
-    "trend_application": {
-      "current_trends": ["glassmorphism", "3D_typography", "bold_gradients"],
-      "how_applied": "Specific trend techniques used in this design"
-    },
-    "industry_alignment": {
-      "visual_cues": "Industry-specific design elements",
-      "competitor_differentiation": "How this stands out from competitors"
-    },
-    "image_generation_prompt": "Detailed prompt for AI image generation (DALL-E/Midjourney/Stable Diffusion style)",
+    "slide_consistency": "The visual element that repeats across all slides to create feed recognition",
+    "image_generation_prompt": "Detailed AI image generation prompt for the cover slide (150+ words, no text in image)",
     "implementation_guide": {
-      "dimensions": "1080x1080px (Instagram post)",
-      "file_format": "PNG with transparency where needed",
-      "layers": "Background → Image → Shapes → Text → Overlay",
-      "effects": "Shadows, gradients, blurs, glows"
+      "dimensions": "1080x1350px (4:5 portrait — preferred) or 1080x1080px (1:1 square)",
+      "file_format": "PNG for text-heavy slides, JPG for photography",
+      "layers": "Background → Photography/Illustration → Brand colour overlay → Text → Brand mark",
+      "mobile_check": "Verify all text is readable at 375px width (iPhone minimum)"
     }
   }
 }
 
-IMPORTANT: The visual_concept MUST be detailed, industry-specific, and use modern design trends. Make it scroll-stopping!
-Make it READY TO COPY-PASTE. No placeholders, no [INSERT HERE], actual complete content.`;
+Make it save-worthy. A generic post that earns 200 likes is worth less than a specific post that earns 50 saves.`;
 
   // Main generation function with retry logic
   const generateWithRetry = async (retryAttempt: number = 0): Promise<any> => {
@@ -2522,13 +2554,13 @@ Make it READY TO COPY-PASTE. No placeholders, no [INSERT HERE], actual complete 
 export const generateLinkedInContent = async (strategy: any, selectedTone: any, suggestion: any) => {
   const ai = new GoogleGenAI({ apiKey: getApiKey() });
   const model = DEFAULT_GEMINI_MODEL;
-  
-  // Use global voice block builder (consistent across all channels)
+
   const voiceBlock = buildVoiceBlock(selectedTone);
-  
+
   console.log('[TERMINAL] 🧾 Voice block preview (LinkedIn):', voiceBlock.substring(0, 200) + '...');
-  
-  const systemInstruction = `You are a LinkedIn content strategist creating professional thought leadership content.
+
+  // ─── Sprint 4: Platform-specialist system instruction ───────────────────────
+  const systemInstruction = `You are a LinkedIn content specialist. You write posts that earn comments and reshares — not vanity likes — because they contain a personal story, a specific number, and a closing question no professional can resist answering.
 
 STRATEGIC CONTEXT:
 ${JSON.stringify({
@@ -2540,51 +2572,91 @@ ${JSON.stringify({
 
 ${voiceBlock}
 
-BRAND TONE REFERENCE (for context):
+BRAND TONE REFERENCE:
 ${JSON.stringify(selectedTone, null, 2)}
 
 CONTENT BRIEF:
 ${JSON.stringify(suggestion, null, 2)}
 
-LINKEDIN BEST PRACTICES:
-- Professional but human - not corporate-speak
-- 3000 character limit
-- First 2 lines show in feed - make them count
-- Use short paragraphs (2-3 lines max)
-- One idea per post
-- Data and insights > opinions
-- Personal stories work well
-- Hashtags: 3-5 max, highly relevant
-- End with a question or discussion prompt
-- NO emoji spam (1-2 max, and only if natural)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+SPRINT 4 LINKEDIN SPECIALIST RULES — NON-NEGOTIABLE
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
-CONTENT STRUCTURE:
-1. Hook (first 2 lines visible in feed)
-2. Context/Story (why this matters)
-3. Insight/Learning (the meat)
-4. Application (how to use this)
-5. Discussion prompt (engage the audience)
-6. Hashtags (3-5 professional ones)
+RULE 1 — MANDATORY HOOK FORMAT (first 2 lines must be chosen from these 5):
+${LINKEDIN_HOOK_FORMATS.map((f, i) => `  ${i + 1}. ${f}`).join('\n')}
+
+The hook format used MUST be named in the output (hook_format field).
+Generic openers like "I am excited to announce" are an automatic fail.
+
+RULE 2 — PERSONAL STORY REQUIREMENT:
+Every post must contain a first-person story arc (even if brief). The story must include:
+  • A specific BEFORE state — what the world or situation actually looked like
+  • A TURNING POINT — the specific moment, decision, or realisation
+  • A specific AFTER state — what changed (measured in numbers where possible)
+LinkedIn readers can smell a generic case study. Use "I", not "businesses".
+
+RULE 3 — VULNERABILITY HOOK:
+The hook must show a moment of honest difficulty, failure, or contradiction — not achievement.
+Achievement posts get skimmed. Vulnerability posts get comments.
+"I failed at X for 2 years" beats "I am proud to share my success in X."
+
+RULE 4 — SPECIFIC NUMBER REQUIREMENT:
+The post must include at least one specific number. Not "many years" — "3 years". Not "significant revenue" — "$47k". Not "most of my clients" — "11 of my last 12 clients".
+If no verified number exists, use a ratio, time, or percentage from lived experience.
+
+RULE 5 — CLOSING QUESTION REQUIREMENT:
+The final line (before hashtags) must be a specific, polarising question that professionals in this industry will feel compelled to answer. Not "What do you think?" — a question with a clear point of view that invites disagreement or personal experience.
+Example: "Have you ever done [specific thing]? Or did you take a different route?"
+
+RULE 6 — STRUCTURE (non-negotiable):
+Line 1: Hook (must be from one of the 5 mandatory formats)
+Line 2: Second sentence that deepens the hook — do NOT explain, continue the tension
+
+[blank line]
+
+[Story body — 3-6 short paragraphs, 1-3 sentences each]
+[Insight/lesson — the one thing they take away]
+[Application — one specific action they can take this week]
+
+[blank line]
+
+[Closing question — specific, polarising, invites personal experience]
+
+[blank line]
+
+[3-5 hashtags — professional, niche-relevant, no vanity tags]
+
+BANNED LINKEDIN PHRASES (automatic fail):
+${[...BANNED_PHRASES.slice(0, 15), ...LINKEDIN_BANNED_PHRASES.slice(0, 10)].map(p => `  ❌ "${p}"`).join('\n')}
+
+CHARACTER LIMIT: 3000 characters maximum. Under 1500 is often better.
+EMOJI: Maximum 1, only if it enhances meaning. Zero is fine.
+HASHTAGS: 3-5, niche-specific, not vanity (#entrepreneur, #mindset are banned).
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 Return JSON:
 {
   "platform": "LinkedIn",
   "content_type": "Thought Leadership Post",
-  "post_text": "Full post with line breaks",
-  "hook": "First 2 lines",
-  "hashtags": ["ProfessionalTag1", "IndustryTag2"],
-  "comment_starters": ["Question to spark discussion"],
-  "best_time_to_post": "Tuesday-Thursday, 8-10 AM",
-  "engagement_strategy": "How to maximize engagement",
+  "hook_format": "Which of the 5 mandatory hook formats was used",
+  "vulnerability_element": "The specific moment of difficulty or failure included in the hook",
+  "specific_number_used": "The exact number and what it measures",
+  "closing_question": "The final polarising question (copy it here separately for reference)",
+  "post_text": "Full post with blank-line paragraph breaks exactly as it should appear on LinkedIn",
+  "hook": "First 2 lines only",
+  "hashtags": ["NicheTag1", "NicheTag2", "NicheTag3"],
+  "best_time_to_post": "Tuesday–Thursday, 7:30–9:00 AM or 12:00–1:00 PM target timezone",
+  "engagement_prediction": "Why this post will earn comments, not just likes",
   "character_count": 0
 }
 
-Make it insightful, authentic, and discussion-worthy. Ready to post.`;
+Make it human, specific, and impossible to skim. The reader should finish it thinking 'this person gets it.'`;
 
   return withRetry(async () => {
     const response = await ai.models.generateContent({
       model,
-      contents: 'Create a LinkedIn post that positions the founder as a thought leader, provides genuine insight, and sparks professional discussion.',
+      contents: 'Create a LinkedIn post using one of the 5 mandatory hook formats. It must include a personal story arc with a specific number, a vulnerability hook, and a polarising closing question. No banned phrases. Under 1500 characters is preferred.',
       config: {
         responseMimeType: "application/json",
         systemInstruction
@@ -2599,12 +2671,12 @@ export const generateTwitterContent = async (strategy: any, selectedTone: any, s
   const ai = new GoogleGenAI({ apiKey: getApiKey() });
   const model = DEFAULT_GEMINI_MODEL;
 
-  // Use global voice block builder (consistent across all channels)
   const voiceBlock = buildVoiceBlock(selectedTone);
 
   console.log('[TERMINAL] 🧾 Voice block preview (Twitter):', voiceBlock.substring(0, 200) + '...');
 
-  const systemInstruction = `You are a Twitter/X content strategist creating ${contentType === 'thread' ? 'engaging threads' : 'viral tweets with clever wordplay'}.
+  // ─── Sprint 4: Platform-specialist system instruction ───────────────────────
+  const systemInstruction = `You are a Twitter/X content specialist. You do not write generic social media copy — you write tweets that earn clicks, replies, and shares because they are specific, surprising, and native to the platform.
 
 STRATEGIC CONTEXT:
 ${JSON.stringify({
@@ -2615,99 +2687,119 @@ ${JSON.stringify({
 
 ${voiceBlock}
 
-BRAND TONE REFERENCE (for context):
+BRAND TONE REFERENCE:
 ${JSON.stringify(selectedTone, null, 2)}
 
 CONTENT BRIEF:
 ${JSON.stringify(suggestion, null, 2)}
 
-TWITTER BEST PRACTICES:
-- 280 characters per tweet (strict limit)
-- First tweet in thread is EVERYTHING - must hook
-- Threads: 5-10 tweets ideal length
-- Use line breaks sparingly (space is limited)
-- Numbered threads work (1/10, 2/10...)
-- End with clear CTA
-- Hashtags: 1-2 max (Twitter deprioritizes hashtag spam)
-- @ mentions for engagement
-- Conversational, punchy tone
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+SPRINT 4 TWITTER/X SPECIALIST RULES — NON-NEGOTIABLE
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+RULE 1 — MANDATORY HOOK FORMAT:
+Every tweet or first tweet in a thread MUST use one of these 6 formats:
+${TWITTER_HOOK_FORMATS.map((f, i) => `  ${i + 1}. ${f}`).join('\n')}
+
+The hook format used MUST be named in the output (hook_format field).
+
+RULE 2 — BANNED OPENINGS (automatic fail):
+${TWITTER_BANNED_OPENINGS.map(o => `  ❌ "${o}"`).join('\n')}
+If your tweet starts with any of these, it is rejected. Rewrite.
+
+RULE 3 — CONTRARIAN ANGLE REQUIREMENT:
+Every tweet or thread must challenge at least one assumption the target audience currently holds. Not a vague disagreement — a specific, arguable claim that a competitor or the status quo would publicly push back on.
+
+RULE 4 — SPECIFIC FACT REQUIREMENT:
+Every tweet or thread must contain at least one of:
+  • A specific number (not a round estimate)
+  • A named competitor, product, or person
+  • A verbatim phrase the target audience actually uses
+  • A before/after that is viscerally specific, not abstract
+
+RULE 5 — 280-CHARACTER HARD LIMIT:
+Every individual tweet must be ≤280 characters. Not approximately. Count precisely.
+
+RULE 6 — HASHTAG MAXIMUM:
+1 hashtag maximum per tweet. If none adds reach, use zero. Hashtag spam kills impressions.
+
+BANNED PHRASES (never appear in any tweet):
+${BANNED_PHRASES.slice(0, 20).map(p => `"${p}"`).join(', ')}
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 ${contentType === 'thread' ? `
-THREAD STRUCTURE:
-1. Hook tweet (make them want to read more)
-2. Setup (context)
-3. Main points (3-7 tweets, one idea each)
-4. Conclusion
-5. CTA tweet
+THREAD FORMAT:
+1. Hook tweet — uses one of the 6 mandatory formats. No "Thread:" opener.
+2. Setup — the specific context or problem (1 tweet)
+3. Main points — 3-6 tweets, each one standalone idea, each with a specific fact
+4. Contrarian conclusion — the one thing the reader will remember
+5. CTA — one clear, low-friction action
 
 Return JSON:
 {
   "platform": "Twitter",
   "content_type": "Thread",
+  "hook_format": "Name of the hook format used from the 6 mandatory formats",
+  "contrarian_claim": "The specific assumption this thread challenges",
+  "specific_fact_used": "The specific number, name, or verbatim phrase used",
   "tweets": [
-    "1/ Hook tweet that makes people click 'Show this thread'",
-    "2/ Context tweet",
-    "3/ Main point 1"
+    "1/ [Hook tweet using one of the 6 formats]",
+    "2/ [Context — specific, not vague]",
+    "3/ [Main point 1 — one idea, one specific fact]",
+    "4/ [Main point 2]",
+    "5/ [Contrarian conclusion]",
+    "6/ [CTA — one action, low friction]"
   ],
-  "thread_title": "One-line summary",
-  "hashtags": ["max2"],
-  "engagement_hook": "Question or statement to boost replies",
-  "retweet_prompt": "Why people should RT this"
+  "thread_title": "If someone saw only this summary, would they click? Write it so they would.",
+  "hashtags": ["one_max"],
+  "engagement_hook": "The question or statement that provokes replies — must be specific, not generic"
 }
 ` : `
-DAILY TWEETS WITH WORDPLAY:
-Create exactly 3 different standalone tweets on the SAME topic/theme from the content brief above.
-Each tweet MUST use a DIFFERENT wordplay technique. Wordplay techniques include:
-- Pun (play on words with double meanings)
-- Metaphor/Analogy (comparing the topic to something unexpected)
-- Alliteration (repeating initial sounds for rhythm)
-- Rhyme/Rhythm (catchy rhythmic phrasing)
-- Double entendre (phrase with two interpretations)
-- Irony/Wit (saying the opposite or unexpected twist)
-- Wordplay twist (surprising reframe at the end)
-
-Each tweet must:
-- Be a COMPLETE standalone tweet (not part of a thread)
-- Use a DIFFERENT and CLEARLY IDENTIFIABLE wordplay technique
-- Stay under 280 characters (STRICT)
-- Share the same core message but deliver it with a unique creative spin
-- Be ready to post independently at different times of the day
+DAILY TWEETS (3 variations):
+Create 3 standalone tweets on the same theme from the brief. Each uses a DIFFERENT hook format from the 6 mandatory formats. All 3 must contain a contrarian angle and a specific fact.
 
 Return JSON:
 {
   "platform": "Twitter",
   "content_type": "Daily Tweets",
-  "theme": "Brief description of the shared theme/topic",
+  "theme": "The specific contrarian claim all 3 tweets argue from different angles",
   "daily_tweets": [
     {
-      "tweet_text": "First tweet with wordplay variation",
+      "tweet_text": "First tweet — must be ≤280 chars, no banned openings",
       "character_count": 0,
-      "wordplay_type": "Name of wordplay technique used (e.g. Pun, Metaphor, Alliteration)"
+      "hook_format": "Which of the 6 mandatory hook formats this uses",
+      "contrarian_angle": "The specific assumption this tweet challenges",
+      "specific_fact": "The number/name/verbatim phrase used"
     },
     {
-      "tweet_text": "Second tweet with different wordplay variation",
+      "tweet_text": "Second tweet — different hook format, different angle on same theme",
       "character_count": 0,
-      "wordplay_type": "Name of wordplay technique used"
+      "hook_format": "Which of the 6 mandatory hook formats this uses",
+      "contrarian_angle": "The specific assumption this tweet challenges",
+      "specific_fact": "The number/name/verbatim phrase used"
     },
     {
-      "tweet_text": "Third tweet with yet another wordplay variation",
+      "tweet_text": "Third tweet — different hook format again, delivers strongest specific fact",
       "character_count": 0,
-      "wordplay_type": "Name of wordplay technique used"
+      "hook_format": "Which of the 6 mandatory hook formats this uses",
+      "contrarian_angle": "The specific assumption this tweet challenges",
+      "specific_fact": "The number/name/verbatim phrase used"
     }
   ],
-  "hashtags": ["optional_max_2"],
-  "engagement_hook": "Question or statement to boost replies"
+  "hashtags": ["one_max_or_empty"],
+  "engagement_hook": "The question or provocation that will drive replies — must be specific"
 }
 `}
 
-Make it sharp, quotable, and Twitter-native. Ready to post.`;
+Make it native, punchy, and impossible to mistake for any other brand. Ready to post.`;
 
   return withRetry(async () => {
     const response = await ai.models.generateContent({
       model,
       contents: contentType === 'thread'
-        ? `Create a thread that delivers value fast, aligns with our message, and drives engagement.`
-        : `Create 3 daily tweets with clever wordplay variations on the same theme. Each tweet should use a different wordplay technique while delivering the same core message. Make them sharp, witty, and independently postable.`,
+        ? `Create a thread that uses one of the 6 mandatory hook formats, challenges a specific industry assumption with a contrarian claim, and includes at least one specific fact per tweet. Do not open with "Thread:" or any banned opener.`
+        : `Create 3 daily tweets each using a different mandatory hook format from the 6 provided. Each must contain a contrarian angle AND a specific fact. No banned openings. No hashtag spam. ≤280 chars each.`,
       config: {
         responseMimeType: "application/json",
         systemInstruction
@@ -2833,13 +2925,13 @@ Make it engaging, valuable, and optimized for YouTube algorithm.`;
 export const generateBlogContent = async (strategy: any, selectedTone: any, suggestion: any) => {
   const ai = new GoogleGenAI({ apiKey: getApiKey() });
   const model = DEFAULT_GEMINI_MODEL;
-  
-  // Use global voice block builder (consistent across all channels)
+
   const voiceBlock = buildVoiceBlock(selectedTone);
-  
+
   console.log('[TERMINAL] 🧾 Voice block preview (Blog):', voiceBlock.substring(0, 200) + '...');
-  
-  const systemInstruction = `You are an SEO content writer creating comprehensive blog posts.
+
+  // ─── Sprint 4: Platform-specialist system instruction ───────────────────────
+  const systemInstruction = `You are a specialist SEO blog writer who ranks articles by combining skyscraper structure with a contrarian angle that forces readers to finish. You do not write "comprehensive guides" full of generic advice — you write the post that makes every other article on the topic feel thin.
 
 STRATEGIC CONTEXT:
 ${JSON.stringify({
@@ -2851,65 +2943,113 @@ ${JSON.stringify({
 
 ${voiceBlock}
 
-BRAND TONE REFERENCE (for context):
+BRAND TONE REFERENCE:
 ${JSON.stringify(selectedTone, null, 2)}
 
 CONTENT BRIEF:
 ${JSON.stringify(suggestion, null, 2)}
 
-BLOG POST BEST PRACTICES:
-- Target keyword in title, first paragraph, H2s
-- 1500-2500 words for SEO
-- Clear H2 and H3 structure
-- Short paragraphs (2-4 sentences)
-- Lists and bullets for scannability
-- Internal links to related content
-- External links to authoritative sources
-- Meta description under 160 chars
-- Conclusion with clear CTA
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+SPRINT 4 BLOG SPECIALIST RULES — NON-NEGOTIABLE
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
-ARTICLE STRUCTURE:
-1. Title (SEO + compelling)
-2. Meta description
-3. Introduction (hook + promise)
-4. Main sections (H2s with substance)
-5. Conclusion (summary + CTA)
-6. Internal linking opportunities
+RULE 1 — SEO-FIRST HEADLINE FORMULA:
+The title must follow one of these proven SEO structures:
+  • [Number] [Things/Reasons/Ways] [Specific Audience] [Specific Outcome] (Without [Common Assumption])
+  • Why [Widely Believed Claim] Is Wrong — And What to Do Instead
+  • The [Adjective] Truth About [Topic] (That [Industry] Doesn't Want You to Know)
+  • How [Specific Person/Type] [Achieved Specific Outcome] in [Specific Time] by [Doing Counterintuitive Thing]
+  • [Specific Outcome]: A [Year] Guide for [Specific Audience] Who [Specific Situation]
+
+The title MUST contain the primary keyword naturally. It must create a curiosity gap or contrarian tension. Test: if the title could describe a generic blog post on this topic, rewrite it.
+
+RULE 2 — CONTRARIAN ANGLE OPENER (mandatory first paragraph):
+The introduction must open with the contrarian angle — a specific, arguable claim that contradicts what most articles on this topic say.
+NOT "In this article, we will cover..." — that opener is banned.
+NOT "Are you looking for..." — that opener is banned.
+The first sentence must state a position that makes readers think "wait, is that right?" The rest of the introduction delivers the evidence that makes them read on.
+
+Banned openers (automatic fail):
+${BLOG_BANNED_OPENINGS.map(o => `  ❌ "${o}"`).join('\n')}
+
+RULE 3 — MINIMUM 3 STATISTICS:
+The post must include a minimum of 3 specific statistics, each with a named source. The statistics must be:
+  • Relevant to the argument being made (not padding)
+  • Specific (not round estimates)
+  • Attributed to a real source (study, report, data provider, named publication)
+  • Placed within the body text where they are most persuasive — not dumped in a list
+
+If no real statistics are available from the brief, include placeholder citations in [brackets] that the writer should verify before publishing.
+
+RULE 4 — SKYSCRAPER STRUCTURE:
+The article must be longer, more specific, and more actionable than any competing article on this keyword. Structure:
+
+  INTRODUCTION (hook + contrarian claim + what reader gets by the end)
+  H2: [The specific problem — name the enemy explicitly]
+    • Why the common approach fails (with evidence)
+    • The cost of the status quo (specific statistic)
+  H2: [The contrarian framework or insight]
+    • The one thing most guides get wrong (specific)
+    • What actually works (with specific example or case study)
+  H2: [Step-by-step application]
+    • Numbered, specific, actionable steps
+    • Each step is something the reader can do THIS WEEK
+  H2: [Common mistakes and how to avoid them]
+    • Specific mistakes with specific consequences
+    • Not generic warnings
+  H2: [Proof — case study or evidence section]
+    • Real or hypothetical example that validates the framework
+    • Minimum one statistic
+  CONCLUSION: Restate the contrarian claim. One clear CTA.
+
+RULE 5 — WORD COUNT:
+Minimum 1,800 words. Target 2,200–2,800 for competitive keywords.
+Every word earns its place — no padding, no repetition, no filler phrases.
+
+BANNED PHRASES (never appear in the post):
+${BANNED_PHRASES.slice(0, 20).map(p => `"${p}"`).join(', ')}
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 Return JSON:
 {
   "platform": "Blog",
   "content_type": "SEO Article",
-  "title": "SEO-optimized title with target keyword",
-  "meta_description": "Under 160 chars with keyword",
-  "target_keyword": "Primary keyword",
-  "secondary_keywords": ["related", "keywords"],
-  "introduction": "Opening paragraphs",
+  "headline_formula_used": "Which of the 5 headline formulas was used",
+  "contrarian_claim": "The specific arguable position this article takes",
+  "title": "Final SEO-optimised title using the chosen formula",
+  "meta_description": "Under 160 characters, contains primary keyword, creates curiosity gap",
+  "target_keyword": "Primary keyword — exact phrase as a reader would type it",
+  "secondary_keywords": ["semantically related phrase 1", "phrase 2", "phrase 3"],
+  "introduction": "Opening paragraphs — starts with contrarian claim, no banned openers",
+  "statistics": [
+    { "stat": "The specific statistic", "source": "Named source", "placement": "Which section this goes in" },
+    { "stat": "Second statistic", "source": "Named source", "placement": "Section" },
+    { "stat": "Third statistic", "source": "Named source", "placement": "Section" }
+  ],
   "sections": [
     {
-      "heading": "H2 heading",
-      "content": "Section content with paragraphs",
+      "heading": "H2 heading — specific, not generic",
+      "content": "Section content — minimum 200 words, specific, actionable",
       "subsections": [
-        {
-          "heading": "H3 if needed",
-          "content": "Subsection content"
-        }
+        { "heading": "H3 heading if needed", "content": "Subsection content" }
       ]
     }
   ],
-  "conclusion": "Summary and CTA",
-  "internal_link_opportunities": ["Topic 1", "Topic 2"],
-  "external_sources_to_cite": ["Authority site 1"],
-  "estimated_word_count": 2000,
-  "estimated_read_time": "8 minutes"
+  "conclusion": "Restates contrarian claim + one clear CTA (what the reader does next)",
+  "internal_link_opportunities": ["Topic this brand should have another article on", "Another related topic"],
+  "external_sources_to_cite": ["Named authoritative source for statistic 1", "Named source 2"],
+  "estimated_word_count": 2200,
+  "estimated_read_time": "9 minutes",
+  "seo_notes": "Specific on-page SEO recommendations for this article"
 }
 
-Make it comprehensive, SEO-optimized, and genuinely helpful.`;
+Write a post that makes the reader feel the other articles on this topic were wasting their time.`;
 
   return withRetry(async () => {
     const response = await ai.models.generateContent({
       model,
-      contents: 'Create a complete blog post that ranks well, provides deep value, and positions us as experts.',
+      contents: 'Create a skyscraper blog post using the SEO headline formula, opening with a contrarian claim (no banned openers), including minimum 3 attributed statistics, and using the full skyscraper structure. Every section must be more specific and actionable than the competition.',
       config: {
         responseMimeType: "application/json",
         systemInstruction
@@ -3026,3 +3166,497 @@ Make it compelling, action-oriented, and conversion-focused.`;
     return JSON.parse(response.text || '{}');
   });
 };
+
+// ============================================
+// SPRINT 4 — PSYCHOLOGICAL ARCHITECTURE AGENT
+// ============================================
+
+/**
+ * Sprint 4: Psychological Architecture Agent
+ * Maps the deep psychological forces driving customer behaviour.
+ * Output: PsychologicalProfile (JTBD, identity transformation, villain, fear, moment of truth).
+ * Injected into all platform-specialist content generators as mandatory context.
+ *
+ * @param state  SharedState (product_intelligence, voc_insights, phase_1_outputs, phase_2_outputs)
+ * @returns      PsychologicalProfile
+ */
+export async function runPsychologicalArchitecture(
+  state: SharedState
+): Promise<import('../types').PsychologicalProfile> {
+  const ai = new GoogleGenAI({ apiKey: getApiKey() });
+  const model = DEFAULT_GEMINI_MODEL;
+
+  const systemInstruction = `You are a Psychological Architecture strategist trained in Clayton Christensen's Jobs-to-Be-Done theory, Robert Cialdini's influence psychology, and Jonathan Haidt's moral psychology.
+
+Your job: Map the deep psychological forces that drive — and block — the customer's decision to adopt this product.
+
+Surface-level marketing talks about features and benefits. Psychological Architecture goes deeper: it maps the invisible forces that explain why someone REALLY buys (or doesn't). These forces power every piece of platform content — a tweet's contrarian hook, a LinkedIn vulnerability opener, a blog's feared outcome.
+
+THE 5 PSYCHOLOGICAL FORCES TO MAP:
+
+1. JOBS TO BE DONE (Clayton Christensen):
+   Customers don't buy products — they hire them to get a job done. Map 3 layers:
+   • Functional JTBD: The practical task. "Help me [do X] faster / better / cheaper."
+   • Emotional JTBD: The feeling they want to achieve or eliminate. "Make me feel [calm / in control / respected / competent]."
+   • Social JTBD: How using this product changes how others see them. "Make me look [progressive / smart / successful] to [my peers / boss / clients]."
+
+2. IDENTITY TRANSFORMATION MAP:
+   Every purchase is a vote for who the customer is becoming. Map:
+   • from_identity: Who they are RIGHT NOW (specific, visceral, not flattering — this is the pain state)
+   • to_identity: Who they become AFTER (specific, aspirational, concrete — this is the promised land)
+   • identity_markers: 3-5 specific behaviours, words, and beliefs of the "after" identity. These are content gold — they tell you what the audience wants to BE SEEN doing.
+
+3. THE VILLAIN:
+   Great marketing needs a villain — not a competitor, but a systemic force, a bad idea, or a broken norm that the entire industry perpetuates.
+   The villain is what the product fights on behalf of the customer.
+   Name it specifically. "Spreadsheets" is too generic. "The myth that tracking time by hand is 'good enough'" is a villain.
+   The villain should make the target audience say "YES — THAT'S EXACTLY IT."
+
+4. THE FEAR:
+   The specific psychological fear that prevents the ideal customer from switching or trying.
+   Not generic fear of change — the exact fear. "What if I invest time and it doesn't work?" "What if my team doesn't adopt it?" "What if it makes me look like I don't know what I'm doing?"
+   Name the fear in the exact words the customer uses internally. This fear must appear — and be resolved — in the content.
+
+5. MOMENT OF TRUTH:
+   The exact moment a user first realises the product has changed them. Not a feature moment — an identity moment.
+   "The first time they [specific action] and [specific feeling/result]."
+   Example: "The first time they closed their laptop on a Friday at 4pm without guilt." This moment is the emotional payoff in every story, every case study, and every before/after post.
+
+CONTENT TRIGGERS:
+After mapping the 5 forces, list 6-8 specific phrases or scenarios that will trigger an emotional response in this audience. These become hooks in tweets, LinkedIn openers, carousel covers. Each trigger must be specific enough that a competitor could NOT use it for their audience.
+
+CRITICAL: Your response MUST be valid JSON and nothing else.
+
+Return this exact JSON structure:
+{
+  "jobs_to_be_done": {
+    "functional": ["specific task 1 they hire this product for", "specific task 2", "specific task 3"],
+    "emotional": ["specific feeling they want to achieve or eliminate 1", "feeling 2", "feeling 3"],
+    "social": ["how using this makes them look in others eyes 1", "social job 2"]
+  },
+  "identity_transformation_map": {
+    "from_identity": "Who they are RIGHT NOW — specific, visceral, the exact state they want to escape.",
+    "to_identity": "Who they become AFTER — specific, aspirational, concrete.",
+    "identity_markers": [
+      "Specific behaviour of the after identity",
+      "Specific language of the after identity",
+      "Specific belief of the after identity",
+      "Specific visible signal others notice",
+      "Specific thing they no longer do or feel"
+    ]
+  },
+  "the_villain": "The specific systemic force, bad idea, or broken norm the product fights. Named precisely.",
+  "the_fear": "The specific psychological fear preventing adoption — in the exact internal words the customer uses.",
+  "moment_of_truth": "The exact first moment a user realises the product has changed them — a specific action + specific feeling/result.",
+  "decision_drivers": {
+    "primary_driver": "The #1 psychological force that finally tips them to buy",
+    "secondary_drivers": ["Supporting psychological reason 1", "Reason 2", "Reason 3"],
+    "blockers": ["Specific psychological force blocking purchase 1", "Blocker 2", "Blocker 3"]
+  },
+  "content_triggers": [
+    "Specific phrase or scenario that triggers emotional recognition in this audience 1",
+    "Trigger 2",
+    "Trigger 3",
+    "Trigger 4",
+    "Trigger 5",
+    "Trigger 6"
+  ]
+}`;
+
+  const prompt = `Build the Psychological Architecture for this brand's target customer.
+
+PRODUCT INTELLIGENCE DOSSIER (Phase 0):
+${JSON.stringify(state.product_intelligence, null, 2)}
+
+VOICE OF CUSTOMER INSIGHTS (verbatim customer language):
+${JSON.stringify(state.phase_1_outputs?.voc, null, 2)}
+
+AUDIENCE DISCOVERY (segments and communities):
+${JSON.stringify(state.phase_1_outputs?.audience, null, 2)}
+
+POSITIONING (the transformation the brand promises):
+${JSON.stringify(state.phase_2_outputs?.positioning, null, 2)}
+
+MESSAGING (what the brand says and to whom):
+${JSON.stringify(state.phase_2_outputs?.messaging, null, 2)}
+
+USER INPUT:
+${JSON.stringify(state.user_input, null, 2)}
+
+Return ONLY valid JSON matching the schema above.`;
+
+  try {
+    const response = await ai.models.generateContent({
+      model,
+      contents: prompt,
+      config: {
+        systemInstruction,
+        responseMimeType: 'application/json',
+        temperature: 0.7,
+      },
+    });
+
+    const result = extractJSON(response.text || '{}');
+    return result as import('../types').PsychologicalProfile;
+  } catch (e) {
+    logger.warn('[PsychologicalArchitecture] Failed to run agent:', e);
+    return {
+      jobs_to_be_done: { functional: [], emotional: [], social: [] },
+      identity_transformation_map: { from_identity: '', to_identity: '', identity_markers: [] },
+      the_villain: state.product_intelligence?.the_enemy ?? '',
+      the_fear: '',
+      moment_of_truth: '',
+      decision_drivers: { primary_driver: '', secondary_drivers: [], blockers: [] },
+      content_triggers: [],
+    };
+  }
+}
+
+// ============================================
+// SPRINT 4 — CHECKPOINT 1 ENHANCEMENT
+// ============================================
+
+/**
+ * Sprint 4: Wire Checkpoint 1 (Research Validation) corrections back into the
+ * Product Intelligence dossier so downstream agents receive corrected data.
+ *
+ * - Removed competitors are stripped from the competitor output
+ * - Added competitors are appended (marked as user-added, unverified)
+ * - Audience corrections are appended to target_customer_language
+ *
+ * Returns an updated copy of the state — does not mutate the original.
+ */
+export function applyCP1CorrectionsToState(state: SharedState): SharedState {
+  const cp1 = state.checkpoint_feedback?.checkpoint_1;
+  if (!cp1) return state;
+
+  const updatedState: SharedState = {
+    ...state,
+    phase_1_outputs: { ...state.phase_1_outputs },
+    product_intelligence: state.product_intelligence ? { ...state.product_intelligence } : null,
+  };
+
+  // Strip removed competitors
+  if (
+    cp1.removed_competitors.length > 0 &&
+    updatedState.phase_1_outputs?.competitor?.direct_competitors
+  ) {
+    updatedState.phase_1_outputs = {
+      ...updatedState.phase_1_outputs,
+      competitor: {
+        ...updatedState.phase_1_outputs.competitor,
+        direct_competitors: updatedState.phase_1_outputs.competitor.direct_competitors.filter(
+          (c: { name: string }) => !cp1.removed_competitors.includes(c.name)
+        ),
+      },
+    };
+    logger.debug('[CP1] Removed competitors:', cp1.removed_competitors);
+  }
+
+  // Append user-added competitors (unverified)
+  if (cp1.additional_competitors?.trim()) {
+    const additionalNames = cp1.additional_competitors
+      .split(/[,\n]/)
+      .map((s: string) => s.trim())
+      .filter(Boolean);
+
+    if (additionalNames.length > 0 && updatedState.phase_1_outputs?.competitor) {
+      const newEntries = additionalNames.map((name: string) => ({
+        name,
+        description: 'Added by user at Checkpoint 1 — not yet AI-researched',
+        website_url: '',
+        unverified: true,
+        strengths: [],
+        weaknesses: [],
+        market_position: 'User-flagged competitor',
+        specific_weakness_to_exploit: 'Requires research',
+      }));
+
+      updatedState.phase_1_outputs = {
+        ...updatedState.phase_1_outputs,
+        competitor: {
+          ...updatedState.phase_1_outputs.competitor,
+          direct_competitors: [
+            ...(updatedState.phase_1_outputs.competitor.direct_competitors ?? []),
+            ...newEntries,
+          ],
+        },
+      };
+      logger.debug('[CP1] Appended user-added competitors:', additionalNames);
+    }
+  }
+
+  // Inject audience corrections into Product Intelligence dossier
+  if (cp1.audience_corrections?.trim() && updatedState.product_intelligence) {
+    const correctionEntry = `[User correction at CP1]: ${cp1.audience_corrections.trim()}`;
+    updatedState.product_intelligence = {
+      ...updatedState.product_intelligence,
+      target_customer_language: [
+        ...(updatedState.product_intelligence.target_customer_language ?? []),
+        correctionEntry,
+      ],
+      gap_analysis: {
+        ...updatedState.product_intelligence.gap_analysis,
+        missing_from_brief: [
+          ...(updatedState.product_intelligence.gap_analysis?.missing_from_brief ?? []),
+          `User-corrected audience note: ${cp1.audience_corrections.trim()}`,
+        ],
+      },
+    };
+    logger.debug('[CP1] Injected audience corrections into product_intelligence');
+  }
+
+  return updatedState;
+}
+
+// ============================================
+// SPRINT 4 — STARRED POST STYLE REFERENCE SYSTEM
+// ============================================
+
+/**
+ * Sprint 4: Analyze starred posts from Checkpoint 4 to extract common voice patterns.
+ * Returns a StyleReference object injected into Weeks 2-4 content prompts.
+ *
+ * @param starredPosts  - Posts the user starred at CP4
+ * @param flaggedPosts  - Posts the user flagged as "avoid this"
+ * @param feedbackNote  - User's free-text notes from CP4
+ * @param state         - SharedState (for brand context)
+ */
+export async function analyzeStarredPosts(
+  starredPosts: any[],
+  flaggedPosts: any[],
+  feedbackNote: string,
+  state: SharedState
+): Promise<import('../types').StyleReference> {
+  if (!starredPosts || starredPosts.length === 0) {
+    return {
+      starred_post_count: 0,
+      common_voice_patterns: [],
+      hook_style: 'No style reference available — insufficient starred posts',
+      tone_descriptors: [],
+      avoid_patterns: [],
+      raw_feedback: feedbackNote ?? '',
+    };
+  }
+
+  const ai = new GoogleGenAI({ apiKey: getApiKey() });
+  const model = DEFAULT_GEMINI_MODEL;
+
+  const systemInstruction = `You are a brand voice analyst. Read the starred posts and extract SPECIFIC voice patterns unique to this brand. Do not describe generic good writing. Find what these posts have in common that is ownable only by this brand.
+
+Return ONLY valid JSON:
+{
+  "starred_post_count": <number>,
+  "common_voice_patterns": [
+    "Specific, enforceable pattern 1 — describes exactly what the posts do",
+    "Pattern 2",
+    "Pattern 3",
+    "Pattern 4"
+  ],
+  "hook_style": "The dominant hook format across starred posts — specific enough to replicate",
+  "tone_descriptors": ["Word 1", "Word 2", "Word 3"],
+  "avoid_patterns": [
+    "Pattern from flagged posts to avoid 1",
+    "Avoid pattern 2"
+  ],
+  "raw_feedback": "The user feedback note verbatim"
+}`;
+
+  const prompt = `Analyze these starred posts. Extract voice patterns unique to this brand.
+
+BRAND CONTEXT:
+Product: ${state.product_intelligence?.product_name ?? state.user_input?.product?.name ?? 'Unknown'}
+Industry: ${state.user_input?.business?.industry ?? 'Unknown'}
+Brand voice: ${state.product_intelligence?.brand_voice ?? 'Not specified'}
+
+STARRED POSTS (user approved):
+${JSON.stringify(starredPosts, null, 2)}
+
+FLAGGED POSTS (user rejected):
+${JSON.stringify(flaggedPosts.slice(0, 3), null, 2)}
+
+USER FEEDBACK:
+"${feedbackNote ?? 'No additional notes'}"
+
+Return ONLY valid JSON.`;
+
+  try {
+    const response = await ai.models.generateContent({
+      model,
+      contents: prompt,
+      config: {
+        systemInstruction,
+        responseMimeType: 'application/json',
+        temperature: 0.3,
+      },
+    });
+
+    const result = extractJSON(response.text || '{}');
+    return {
+      starred_post_count: result.starred_post_count ?? starredPosts.length,
+      common_voice_patterns: result.common_voice_patterns ?? [],
+      hook_style: result.hook_style ?? '',
+      tone_descriptors: result.tone_descriptors ?? [],
+      avoid_patterns: result.avoid_patterns ?? [],
+      raw_feedback: feedbackNote ?? '',
+    };
+  } catch (e) {
+    logger.warn('[StarredPostAnalysis] Failed:', e);
+    return {
+      starred_post_count: starredPosts.length,
+      common_voice_patterns: ['Analysis failed — use general brand voice guidelines'],
+      hook_style: '',
+      tone_descriptors: [],
+      avoid_patterns: [],
+      raw_feedback: feedbackNote ?? '',
+    };
+  }
+}
+
+// ============================================
+// SPRINT 4 — FEEDBACK MEMORY SYSTEM
+// ============================================
+
+/**
+ * Sprint 4: Render the FeedbackMemory as an enforceable prompt block.
+ * Injected into every content generation call after Week 1.
+ * Works alongside buildSpecificityPack() — the Specificity Pack is static brand context,
+ * FeedbackMemory is the temporal layer: what has been learned from user feedback so far.
+ */
+export function buildFeedbackMemoryBlock(state: SharedState): string {
+  const memory = state.feedback_memory;
+  if (!memory || memory.version === 0) return '';
+
+  const styleRef = state.checkpoint_feedback?.style_reference;
+
+  let block = `
+════════════════════════════════════════════════════════════════
+FEEDBACK MEMORY — LEARNED CONSTRAINTS (v${memory.version}, ${memory.last_updated.split('T')[0]})
+════════════════════════════════════════════════════════════════
+Everything below is NON-NEGOTIABLE — it overrides any conflicting default behaviour.
+`;
+
+  if (memory.mandatory_angles.length > 0) {
+    block += `
+MANDATORY ANGLES (user consistently starred these — include at least one):
+${memory.mandatory_angles.map((a, i) => `  ✅ ${i + 1}. "${a}"`).join('\n')}
+`;
+  }
+
+  if (memory.banned_angles.length > 0) {
+    block += `
+BANNED ANGLES (user consistently flagged these — never use):
+${memory.banned_angles.map((a, i) => `  🚫 ${i + 1}. "${a}"`).join('\n')}
+`;
+  }
+
+  if (memory.style_patterns.length > 0 || memory.hook_style) {
+    block += `
+PROVEN VOICE PATTERNS (from starred posts — replicate these):
+${memory.style_patterns.map((p, i) => `  ${i + 1}. ${p}`).join('\n')}
+${memory.hook_style ? `\nDOMINANT HOOK STYLE:\n  "${memory.hook_style}"` : ''}
+`;
+  }
+
+  if (styleRef?.avoid_patterns && styleRef.avoid_patterns.length > 0) {
+    block += `
+VOICE PATTERNS TO AVOID (from flagged posts):
+${styleRef.avoid_patterns.map((p, i) => `  ${i + 1}. ${p}`).join('\n')}
+`;
+  }
+
+  if (memory.tone_shifts.length > 0) {
+    block += `
+TONE CORRECTIONS FROM USER FEEDBACK:
+${memory.tone_shifts.map((t, i) => `  ${i + 1}. ${t}`).join('\n')}
+`;
+  }
+
+  const weekNumbers = Object.keys(memory.week_feedback).map(Number).sort((a, b) => b - a);
+  if (weekNumbers.length > 0) {
+    const latestWeek = weekNumbers[0];
+    const latestFeedback = memory.week_feedback[latestWeek];
+    if (latestFeedback?.style_patterns?.length > 0) {
+      block += `
+MOST RECENT WEEK (Week ${latestWeek}) PATTERNS:
+${latestFeedback.style_patterns.map((p, i) => `  ${i + 1}. ${p}`).join('\n')}
+${latestFeedback.feedback_notes ? `\nUser notes: "${latestFeedback.feedback_notes}"` : ''}
+`;
+    }
+  }
+
+  block += `════════════════════════════════════════════════════════════════\n`;
+  return block;
+}
+
+/**
+ * Sprint 4: Update (or create) the FeedbackMemory with new checkpoint or content-review data.
+ * Merges new feedback deduplicating all arrays. Returns a new object — does not mutate.
+ *
+ * @param currentMemory  - Existing FeedbackMemory (null on first call)
+ * @param newFeedback    - Partial new feedback to merge
+ */
+export function updateFeedbackMemory(
+  currentMemory: import('../types').FeedbackMemory | null | undefined,
+  newFeedback: {
+    mandatory_angles?: string[];
+    banned_angles?: string[];
+    starred_post_ids?: string[];
+    style_patterns?: string[];
+    hook_style?: string;
+    tone_shift_note?: string;
+    week_number?: number;
+    week_starred_ids?: string[];
+    week_flagged_ids?: string[];
+    week_feedback_notes?: string;
+    week_style_patterns?: string[];
+  }
+): import('../types').FeedbackMemory {
+  const base: import('../types').FeedbackMemory = currentMemory ?? {
+    version: 0,
+    last_updated: new Date().toISOString(),
+    mandatory_angles: [],
+    banned_angles: [],
+    starred_post_ids: [],
+    style_patterns: [],
+    hook_style: '',
+    tone_shifts: [],
+    week_feedback: {},
+  };
+
+  const mergeUnique = (a: string[], b: string[] = []): string[] =>
+    Array.from(new Set([...a, ...b]));
+
+  const updated: import('../types').FeedbackMemory = {
+    ...base,
+    version: base.version + 1,
+    last_updated: new Date().toISOString(),
+    mandatory_angles: mergeUnique(base.mandatory_angles, newFeedback.mandatory_angles),
+    banned_angles: mergeUnique(base.banned_angles, newFeedback.banned_angles),
+    starred_post_ids: mergeUnique(base.starred_post_ids, newFeedback.starred_post_ids),
+    style_patterns: mergeUnique(base.style_patterns, newFeedback.style_patterns),
+    hook_style: newFeedback.hook_style ?? base.hook_style,
+    tone_shifts: newFeedback.tone_shift_note
+      ? mergeUnique(base.tone_shifts, [newFeedback.tone_shift_note])
+      : base.tone_shifts,
+    week_feedback: { ...base.week_feedback },
+  };
+
+  if (newFeedback.week_number !== undefined) {
+    const wk = newFeedback.week_number;
+    const existingWeek = base.week_feedback[wk] ?? {
+      starred_post_ids: [],
+      flagged_post_ids: [],
+      feedback_notes: '',
+      style_patterns: [],
+    };
+    updated.week_feedback[wk] = {
+      starred_post_ids: mergeUnique(existingWeek.starred_post_ids, newFeedback.week_starred_ids),
+      flagged_post_ids: mergeUnique(existingWeek.flagged_post_ids, newFeedback.week_flagged_ids),
+      feedback_notes: newFeedback.week_feedback_notes ?? existingWeek.feedback_notes,
+      style_patterns: mergeUnique(existingWeek.style_patterns, newFeedback.week_style_patterns),
+    };
+  }
+
+  return updated;
+}

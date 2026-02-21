@@ -259,6 +259,10 @@ export interface SharedState {
   generated_content?: {
     [channel_id: string]: GeneratedChannelContent;
   };
+  /** Sprint 4: Deep psychological profile of the target customer (JTBD, villain, fear, moment of truth) */
+  psychological_profile?: PsychologicalProfile | null;
+  /** Sprint 4: Persisted feedback memory across the full 90-day generation cycle */
+  feedback_memory?: FeedbackMemory | null;
 }
 
 // ============================================
@@ -1134,6 +1138,62 @@ export interface CinematicBrief {
 }
 
 // ============================================
+// SPRINT 4 — PLATFORM SPECIALISTS + FEEDBACK LOOP TYPES
+// ============================================
+
+/**
+ * Psychological Architecture profile — built by the Psychological Architecture agent.
+ * Maps the deep psychological forces driving customer behaviour: Jobs to Be Done,
+ * identity transformation, the villain, fear, and moment of truth.
+ * Injected into all platform-specialist content generators.
+ */
+export interface PsychologicalProfile {
+  jobs_to_be_done: {
+    functional: string[];   // Practical tasks the product helps complete
+    emotional: string[];    // Feelings the customer wants to achieve or avoid
+    social: string[];       // How using the product changes their status in others' eyes
+  };
+  identity_transformation_map: {
+    from_identity: string;        // Who they are before the product (specific, visceral)
+    to_identity: string;          // Who they become after (specific, aspirational)
+    identity_markers: string[];   // Behaviours, words, and beliefs of the "after" identity
+  };
+  the_villain: string;            // The specific systemic force or bad idea the product fights
+  the_fear: string;               // The specific fear that prevents people from switching or trying
+  moment_of_truth: string;        // The exact moment a user first realises the product has changed them
+  decision_drivers: {
+    primary_driver: string;       // The #1 psychological reason they buy
+    secondary_drivers: string[];  // Supporting psychological reasons
+    blockers: string[];           // Psychological forces stopping them from buying
+  };
+  content_triggers: string[];     // Specific phrases or scenarios that resonate emotionally with this audience
+}
+
+/**
+ * Feedback Memory — persists user constraint updates across the full 90-day generation cycle.
+ * Grows with every checkpoint and starred/flagged post interaction.
+ * Injected into every content generation call to ensure the strategy improves over time.
+ */
+export interface FeedbackMemory {
+  version: number;              // Incremented each time constraints update
+  last_updated: string;         // ISO date string
+  mandatory_angles: string[];   // Accumulates starred messages across all checkpoints
+  banned_angles: string[];      // Accumulates flagged messages + recurring banned-phrase violations
+  starred_post_ids: string[];   // All post IDs the user has starred across all weeks
+  style_patterns: string[];     // Voice patterns extracted from starred posts (e.g. "short punchy sentences")
+  hook_style: string;           // Dominant hook format observed in starred posts
+  tone_shifts: string[];        // Free-text notes about voice corrections made by the user
+  week_feedback: {
+    [week: number]: {
+      starred_post_ids: string[];
+      flagged_post_ids: string[];
+      feedback_notes: string;
+      style_patterns: string[];  // Patterns unique to that week's feedback
+    };
+  };
+}
+
+// ============================================
 // AGENT IDs
 // ============================================
 
@@ -1168,4 +1228,12 @@ export enum AgentID {
    * subject detail, mood sentence, story, text placement zones, and what to avoid.
    */
   IMAGE_ART_DIRECTOR = 'agent_22_image_art_director',
+  /**
+   * Sprint 4: Psychological Architecture agent.
+   * Maps JTBD (functional/emotional/social), identity transformation,
+   * The Villain, The Fear, and Moment of Truth for the target customer.
+   * Output feeds all platform-specialist content generators.
+   */
+  PSYCHOLOGICAL_ARCHITECTURE = 'agent_23_psychological_architecture',
 }
+
