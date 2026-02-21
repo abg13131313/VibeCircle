@@ -32,6 +32,27 @@ function getApiKey(): string {
  */
 export const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
+/**
+ * Extract text from a PDF using Gemini's multimodal capability.
+ * @param base64Data - The raw base64 content of the PDF (without the data: prefix).
+ * @returns Extracted text as a string.
+ */
+export async function extractTextFromPDF(base64Data: string): Promise<string> {
+  const ai = new GoogleGenAI({ apiKey: getApiKey() });
+  const response = await ai.models.generateContent({
+    model: DEFAULT_GEMINI_MODEL,
+    contents: [{
+      role: 'user',
+      parts: [
+        { inlineData: { data: base64Data, mimeType: 'application/pdf' } },
+        { text: 'Extract all text from this document. Preserve headings, bullet points, and paragraph structure as plain text. Return only the extracted text with no additional commentary, preamble, or formatting markers.' }
+      ]
+    }],
+    config: { temperature: 0.1 }
+  });
+  return response.text ?? '';
+}
+
 // extractJSON and validateAgentResponse are imported from shared/jsonUtils.ts
 
 export const getSingleDayContentPrompt = (
@@ -289,23 +310,30 @@ export async function runAgent(agentId: AgentID | string, state: SharedState & {
     [AgentID.PRODUCT_INTELLIGENCE]: `You are the Product Intelligence Agent — Phase 0.
 
 Your role: synthesize ALL available data sources into a structured client dossier before any strategy work begins.
-Data sources available to you:
-1. Manual intake form (always present)
+
+DATA SOURCES (in priority order — higher sources override lower when they conflict):
+1. Owner's Business Brief — their own words about their business. HIGHEST PRIORITY. Treat this as the ground truth of what the business actually is and does.
 2. Scraped website data with confidence scores (present if scraping succeeded)
 3. User-pasted homepage copy (present if scraping failed)
+4. Manual intake form fields (always present, used to fill gaps)
 
 YOUR MISSION:
-Read every data source carefully. Synthesize into a single rich dossier. Your output feeds directly into every Phase 1-3 agent — the quality of this dossier determines the quality of the entire marketing strategy.
+Read every data source. Synthesize into a single rich dossier. Your output feeds every Phase 1-3 agent.
 
 SYNTHESIS RULES:
-- Prefer HIGH confidence scraped fields over manual input when they conflict
-- For MISSING confidence scraped fields, use manual input instead
-- Infer "the enemy" (what problem/tool/behaviour the product replaces)
-- Infer "before" state (what life looks like for the customer without this product)
-- Infer "after" state (what transformation looks like with the product)
+- If a Business Brief is present, it is the primary context. Use it to correct or enrich everything else.
+- Prefer HIGH confidence scraped fields over intake form when they add detail, but never let scrape override the Brief.
+- The Brief reveals the owner's mental model. Identify where their language differs from how the MARKET describes the same problem.
+- Infer "the enemy" — the specific thing this product replaces or the villain in the story
+- Infer "before" / "after" — what life looks like for the customer before and after the product
 - Extract the contrarian claim: one belief this brand holds that most competitors would NOT say
-- Pull specific numbers, stats, percentages from scraped data
-- Describe the identity transformation: what does the customer go from being to becoming?
+- Extract specific_numbers from scraped social proof or the Brief itself
+- Describe the identity transformation: customer goes from [X] to [Y]
+- Perform a GAP ANALYSIS between owner's narrative and market reality:
+  • What does the owner emphasise that the market doesn't search for?
+  • Where does the owner use insider language that customers don't recognise?
+  • What important buyer topics are absent from the owner's brief?
+  • What strengths does the owner mention briefly that could be major differentiators?
 
 CRITICAL: Your response MUST be valid JSON and nothing else. No markdown, no explanations.
 
@@ -316,7 +344,7 @@ Return this exact JSON structure:
   "headline": "string",
   "key_features": ["string"],
   "pricing_model": "string",
-  "target_customer_language": ["verbatim phrases from the website describing who they serve"],
+  "target_customer_language": ["verbatim phrases from the brief/website describing who they serve"],
   "value_propositions": ["string"],
   "social_proof": { "testimonials": ["string"], "logos": ["string"], "numbers": ["string"] },
   "brand_voice": "string — describe the voice (e.g. 'Direct, confident, anti-corporate')",
@@ -329,11 +357,18 @@ Return this exact JSON structure:
   "contrarian_claim": "The one belief this brand holds that most competitors would disagree with",
   "specific_numbers": ["stat 1", "stat 2", "stat 3"],
   "identity_transformation": "I am going from [frustrated X] to [empowered Y]",
+  "gap_analysis": {
+    "owner_emphasis_vs_market": "One paragraph: what the owner talks about most vs. what buyers actually search for and care about. Be specific.",
+    "language_gaps": ["Founder says 'X' — customers say 'Y'", "Founder says 'A' — market calls it 'B'"],
+    "missing_from_brief": ["Topic 1 buyers care about that owner never mentioned", "Topic 2"],
+    "hidden_strengths": ["Strength briefly mentioned that could be a headline differentiator", "Another hidden strength"]
+  },
   "data_sources": {
     "website_scraped": true,
     "scrape_method": "direct|readability|metadata_only|failed",
     "manual_input": true,
     "manual_paste": false,
+    "business_brief": true,
     "overall_confidence": "high|medium|low"
   },
   "confidence_summary": {
@@ -482,6 +517,11 @@ Detect if input is 'brand_tone_options', 'week_1_content_calendar', 'execution_p
     ? `\n\nPRODUCT INTELLIGENCE DOSSIER (Phase 0 synthesis):\n${JSON.stringify(state.product_intelligence, null, 2)}`
     : '';
 
+  // The owner's own words — highest priority context source
+  const briefContext = state.user_input?.product?.business_brief
+    ? `\n\nOWNER'S BUSINESS BRIEF (their own words — primary context, highest priority):\n${state.user_input.product.business_brief}`
+    : '';
+
   const scraperContext = state.scraped_website_data
     ? `\n\nSCRAPED WEBSITE DATA (confidence-scored):\n${JSON.stringify({
         product_name: state.scraped_website_data.product_name,
@@ -502,17 +542,20 @@ Detect if input is 'brand_tone_options', 'week_1_content_calendar', 'execution_p
 
   const prompts: Record<string, string> = {
     [AgentID.PRODUCT_INTELLIGENCE]: `Synthesize all available data into a Product Intelligence dossier.
-
-INTAKE FORM DATA:
-${JSON.stringify(state.user_input, null, 2)}
+${briefContext}
 ${scraperContext}
 
+INTAKE FORM DATA (supplementary — fills gaps not covered by brief or scrape):
+${JSON.stringify(state.user_input, null, 2)}
+
 INSTRUCTIONS:
-- If scrape_method is "direct" or "readability", use scraped data as primary source
-- If scrape_method is "metadata_only" or "failed", rely primarily on manual intake form
-- Infer the_enemy, the_before, the_after, contrarian_claim, and identity_transformation from ALL available data
-- Extract specific_numbers from scraped social proof data
-- Flag any missing fields in confidence_summary.missing_fields so the human knows what to fill in
+- If an Owner's Business Brief is present, treat it as the primary source of truth. It reveals the founder's mental model.
+- If scrape_method is "direct" or "readability", use scraped data to enrich (not override) the brief.
+- If neither brief nor scrape is available, rely on intake form data.
+- Always perform the gap_analysis: compare owner's framing to how the market/buyers think about the problem.
+- Infer the_enemy, the_before, the_after, contrarian_claim, and identity_transformation from ALL available data.
+- Extract specific_numbers from the brief or scraped social proof data.
+- Flag missing_fields so the human knows what context would sharpen the strategy.
 
 Return ONLY valid JSON matching the system instruction schema.`,
     [AgentID.ORCHESTRATOR]: `Analyze intake: ${JSON.stringify(state.user_input)}. Create ProductSnapshot.${intelligenceDossier}`,

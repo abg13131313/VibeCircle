@@ -1,6 +1,7 @@
 
 import React, { useState } from 'react';
 import { UserInput } from '../types';
+import { extractTextFromPDF } from '../services/geminiService';
 
 interface Props {
   onSubmit: (input: UserInput) => void;
@@ -62,6 +63,7 @@ const InputForm: React.FC<Props> = ({ onSubmit, isLoading, initialData, viewMode
         brand_logo: '',
         website_url: '',
         one_line_description: '',
+        business_brief: '',
         industry: '',
         stage: 'early_traction',
         primary_goal: 'leads',
@@ -95,6 +97,7 @@ const InputForm: React.FC<Props> = ({ onSubmit, isLoading, initialData, viewMode
       brand_logo: initialData.brand_logo || '',
       website_url: initialData.product?.url || '',
       one_line_description: initialData.product?.one_line_description || '',
+      business_brief: initialData.product?.business_brief || '',
       industry: initialData.business?.industry || '',
       stage: initialData.business?.stage || 'early_traction',
       primary_goal: initialData.business?.primary_goal || 'leads',
@@ -124,11 +127,41 @@ const InputForm: React.FC<Props> = ({ onSubmit, isLoading, initialData, viewMode
   const [formData, setFormData] = useState(getInitialFormData());
 
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [isPdfExtracting, setIsPdfExtracting] = useState(false);
 
-  /** Stage 1 quick-launch: submit with the 5-field quick form + sensible defaults */
+  /** Handle PDF upload: send to Gemini, extract text, append to business_brief */
+  const handlePdfUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setIsPdfExtracting(true);
+    const reader = new FileReader();
+    reader.onload = async (ev) => {
+      try {
+        const dataUrl = ev.target?.result as string;
+        const base64 = dataUrl.split(',')[1];
+        const extracted = await extractTextFromPDF(base64);
+        setFormData(prev => ({
+          ...prev,
+          business_brief: prev.business_brief
+            ? prev.business_brief + '\n\n--- From PDF: ' + file.name + ' ---\n' + extracted
+            : '--- From PDF: ' + file.name + ' ---\n' + extracted,
+        }));
+      } catch {
+        alert('Could not extract text from this PDF. Please paste your content directly into the text box.');
+      } finally {
+        setIsPdfExtracting(false);
+        // Reset input so the same file can be re-uploaded if needed
+        e.target.value = '';
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  /** Stage 1 quick-launch: submit with the quick form + sensible defaults */
   const handleStage1Submit = () => {
     const stage1Errors: Record<string, string> = {};
-    if (!formData.one_line_description.trim()) stage1Errors.one_line_description = 'Please describe what your product does';
+    if (!formData.business_brief.trim()) stage1Errors.business_brief = 'Please describe your business — this is the primary input for the AI agents';
+    if (!formData.one_line_description.trim()) stage1Errors.one_line_description = 'Please add a one-sentence summary';
     if (!formData.ideal_customer.trim()) stage1Errors.ideal_customer = 'Please describe your primary customer';
     if (formData.geography.length === 0) stage1Errors.geography = 'Please select at least one market';
     setErrors(stage1Errors);
@@ -140,6 +173,7 @@ const InputForm: React.FC<Props> = ({ onSubmit, isLoading, initialData, viewMode
         name: formData.product_name || 'My Product',
         url: formData.website_url || '',
         one_line_description: formData.one_line_description,
+        business_brief: formData.business_brief || undefined,
       },
       brand_name: formData.product_name || 'My Product',
       brand_logo: formData.brand_logo || undefined,
@@ -241,7 +275,8 @@ const InputForm: React.FC<Props> = ({ onSubmit, isLoading, initialData, viewMode
       product: {
         name: formData.product_name,
         url: formData.website_url,
-        one_line_description: formData.one_line_description
+        one_line_description: formData.one_line_description,
+        business_brief: formData.business_brief || undefined,
       },
       brand_name: formData.product_name,
       brand_logo: formData.brand_logo || undefined,
@@ -325,48 +360,103 @@ const InputForm: React.FC<Props> = ({ onSubmit, isLoading, initialData, viewMode
         {/* Stage 1 header */}
         <div className="bg-slate-900 p-8 text-center">
           <div className="inline-flex items-center gap-2 bg-indigo-500/20 text-indigo-300 px-3 py-1 rounded-full text-xs font-bold mb-4">
-            2-minute start
+            Strategic Intelligence Intake
           </div>
           <h2 className="text-3xl font-black text-white uppercase tracking-tighter">
-            Get Your Marketing Strategy
+            Tell Us About Your Business
           </h2>
           <p className="text-slate-400 text-sm mt-2">
-            Answer 5 quick questions. We'll scrape your site, run 12 AI agents, and show you a complete 90-day strategy.
+            The more context you share, the sharper your strategy. 12 AI agents will analyse your brief and build a complete 90-day plan.
           </p>
         </div>
 
         <div className="p-8 space-y-6">
-          {/* Field 1: Website URL */}
-          <div>
-            <label className="block text-sm font-bold text-slate-700 mb-1">
-              Your website URL
-              <span className="text-slate-400 font-normal ml-2">(optional — we'll analyze it automatically)</span>
+
+          {/* ── HERO FIELD: Business Brief ───────────────────────────── */}
+          <div className="bg-indigo-50 rounded-2xl p-6 border border-indigo-100">
+            <label className="block text-sm font-bold text-slate-800 mb-1">
+              Describe your business in your own words <span className="text-rose-500">*</span>
             </label>
-            <input
-              type="url"
-              name="website_url"
-              value={formData.website_url}
-              onChange={handleChange}
-              className="w-full px-4 py-3 rounded-xl border-2 border-slate-100 focus:border-indigo-500 outline-none transition"
-              placeholder="https://yourwebsite.com"
-            />
-            <p className="text-xs text-slate-500 mt-1">
-              We'll extract features, value props, and brand voice automatically. No URL? No problem — just skip it.
+            <p className="text-xs text-slate-500 mb-3">
+              Write freely — no word limit. Include what you do, who you serve, what makes you different,
+              what's working in marketing, what's not, and anything else you'd tell an investor or advisor.
+              This is your chance to share context that no website scraper can find.
             </p>
+            <textarea
+              name="business_brief"
+              value={formData.business_brief}
+              onChange={handleChange}
+              rows={10}
+              className={`w-full px-4 py-3 rounded-xl border-2 ${
+                errors.business_brief ? 'border-rose-300 bg-rose-50' : 'border-indigo-200 focus:border-indigo-500 bg-white'
+              } outline-none transition text-sm leading-relaxed`}
+              placeholder={`E.g.:
+
+We are a B2B SaaS company that helps logistics companies track fleet compliance in real time. Our customers are fleet managers at mid-sized trucking companies (50–500 trucks) in India and Southeast Asia who are constantly dealing with surprise regulatory audits.
+
+Most of our competitors are either huge ERP systems with terrible UX, or Excel-based manual processes. We built a mobile-first tool that lets drivers self-report and managers get instant alerts — no IT department required.
+
+What's working: word-of-mouth in the trucking community is strong. What's not: we struggle to explain the compliance risk angle clearly in our marketing. Nobody knows they have a problem until they get fined.
+
+We're pre-Series A, profitable at small scale, and want to grow from 80 to 500 customers this year.`}
+            />
+            {errors.business_brief && (
+              <p className="text-xs text-rose-500 mt-1">{errors.business_brief}</p>
+            )}
+
+            {/* PDF Upload */}
+            <div className="mt-3 flex items-center gap-3">
+              <label className={`flex items-center gap-2 px-4 py-2 rounded-lg border-2 border-dashed cursor-pointer transition text-sm font-medium ${
+                isPdfExtracting
+                  ? 'border-indigo-300 text-indigo-400 bg-indigo-50 cursor-wait'
+                  : 'border-indigo-300 text-indigo-600 hover:border-indigo-500 hover:bg-indigo-100'
+              }`}>
+                {isPdfExtracting ? (
+                  <>
+                    <svg className="animate-spin w-4 h-4" fill="none" viewBox="0 0 24 24">
+                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
+                    </svg>
+                    Extracting PDF…
+                  </>
+                ) : (
+                  <>
+                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13" />
+                    </svg>
+                    Attach a PDF (pitch deck, business plan, one-pager)
+                  </>
+                )}
+                <input
+                  type="file"
+                  accept="application/pdf"
+                  className="hidden"
+                  disabled={isPdfExtracting}
+                  onChange={handlePdfUpload}
+                />
+              </label>
+              {formData.business_brief && (
+                <span className="text-xs text-emerald-600 font-medium">
+                  {formData.business_brief.length} characters of context
+                </span>
+              )}
+            </div>
           </div>
 
-          {/* Field 2: One-line description */}
+          {/* Field 2: One-line summary */}
           <div>
             <label className="block text-sm font-bold text-slate-700 mb-1">
-              What does your product do in one sentence? <span className="text-rose-500">*</span>
+              One-sentence summary <span className="text-rose-500">*</span>
             </label>
             <textarea
               name="one_line_description"
               value={formData.one_line_description}
               onChange={handleChange}
-              className={`w-full px-4 py-3 rounded-xl border-2 ${errors.one_line_description ? 'border-rose-300 bg-rose-50' : 'border-slate-100 focus:border-indigo-500'} outline-none transition h-20`}
-              placeholder="e.g., We help SaaS founders automate content marketing so they can focus on product"
+              rows={2}
+              className={`w-full px-4 py-3 rounded-xl border-2 ${errors.one_line_description ? 'border-rose-300 bg-rose-50' : 'border-slate-100 focus:border-indigo-500'} outline-none transition`}
+              placeholder="e.g., We help fleet managers at mid-sized trucking companies track compliance in real time — no IT required"
             />
+            <p className="text-xs text-slate-500 mt-1">Used as a label across the system. Keep it tight.</p>
             {errors.one_line_description && (
               <p className="text-xs text-rose-500 mt-1">{errors.one_line_description}</p>
             )}
@@ -382,7 +472,7 @@ const InputForm: React.FC<Props> = ({ onSubmit, isLoading, initialData, viewMode
               value={formData.ideal_customer}
               onChange={handleChange}
               className={`w-full px-4 py-3 rounded-xl border-2 ${errors.ideal_customer ? 'border-rose-300 bg-rose-50' : 'border-slate-100 focus:border-indigo-500'} outline-none transition`}
-              placeholder="e.g., SaaS founders with 1-10 employees, pre-Series A, struggling with marketing"
+              placeholder="e.g., Fleet managers at mid-sized trucking companies in India, 50–500 trucks"
             />
             {errors.ideal_customer && (
               <p className="text-xs text-rose-500 mt-1">{errors.ideal_customer}</p>
@@ -395,7 +485,7 @@ const InputForm: React.FC<Props> = ({ onSubmit, isLoading, initialData, viewMode
               Where do you operate / sell? <span className="text-rose-500">*</span>
             </label>
             <p className="text-xs text-slate-500 mb-2">
-              This tells AI agents which market to research competitors, trends, and channels in.
+              Tells agents which markets to research for competitors, channels, and trends.
             </p>
             <div className="flex flex-wrap gap-2">
               {GEOGRAPHY_OPTIONS.map(geo => (
@@ -418,40 +508,44 @@ const InputForm: React.FC<Props> = ({ onSubmit, isLoading, initialData, viewMode
             )}
           </div>
 
-          {/* Field 5: Core pain point */}
+          {/* Website URL */}
           <div>
             <label className="block text-sm font-bold text-slate-700 mb-1">
-              What core problem do you solve for them?
+              Website URL
               <span className="text-slate-400 font-normal ml-2">(optional)</span>
             </label>
             <input
-              name="pain_point"
-              value={formData.pain_point}
+              type="url"
+              name="website_url"
+              value={formData.website_url}
               onChange={handleChange}
               className="w-full px-4 py-3 rounded-xl border-2 border-slate-100 focus:border-indigo-500 outline-none transition"
-              placeholder="e.g., Founders waste hours on content that gets no engagement"
+              placeholder="https://yourwebsite.com"
             />
+            <p className="text-xs text-slate-500 mt-1">
+              We'll scrape it for extra signals. Your brief above is more important.
+            </p>
           </div>
 
           {/* What happens next */}
-          <div className="bg-indigo-50 rounded-2xl p-5 border border-indigo-100">
-            <p className="text-xs font-bold text-indigo-800 uppercase tracking-wide mb-3">What happens next:</p>
-            <div className="space-y-2 text-sm text-indigo-700">
-              <div className="flex items-center gap-2">
-                <span className="w-5 h-5 bg-indigo-200 text-indigo-900 text-xs font-bold rounded-full flex items-center justify-center flex-shrink-0">0</span>
-                <span>Website scraped → Product Intelligence dossier created</span>
+          <div className="bg-slate-50 rounded-2xl p-5 border border-slate-100">
+            <p className="text-xs font-bold text-slate-700 uppercase tracking-wide mb-3">What happens with your brief:</p>
+            <div className="space-y-2 text-sm text-slate-600">
+              <div className="flex items-start gap-2">
+                <span className="w-5 h-5 bg-indigo-100 text-indigo-800 text-xs font-bold rounded-full flex items-center justify-center flex-shrink-0 mt-0.5">0</span>
+                <span>Your brief + website scrape → <strong>Product Intelligence dossier</strong> identifies gaps between how you describe your product and how your market thinks about it</span>
               </div>
               <div className="flex items-center gap-2">
-                <span className="w-5 h-5 bg-indigo-200 text-indigo-900 text-xs font-bold rounded-full flex items-center justify-center flex-shrink-0">1</span>
-                <span>5 research agents run in parallel (market, competitors, audience, channels, trends)</span>
+                <span className="w-5 h-5 bg-indigo-100 text-indigo-800 text-xs font-bold rounded-full flex items-center justify-center flex-shrink-0">1</span>
+                <span>5 research agents: market, competitors, audience, channels, trends</span>
               </div>
               <div className="flex items-center gap-2">
-                <span className="w-5 h-5 bg-indigo-200 text-indigo-900 text-xs font-bold rounded-full flex items-center justify-center flex-shrink-0">2</span>
-                <span>Positioning, messaging, and 90-day campaign plan created</span>
+                <span className="w-5 h-5 bg-indigo-100 text-indigo-800 text-xs font-bold rounded-full flex items-center justify-center flex-shrink-0">2</span>
+                <span>Positioning, messaging, and 90-day campaign plan</span>
               </div>
               <div className="flex items-center gap-2">
-                <span className="w-5 h-5 bg-indigo-200 text-indigo-900 text-xs font-bold rounded-full flex items-center justify-center flex-shrink-0">3</span>
-                <span>30 days of social content + images generated</span>
+                <span className="w-5 h-5 bg-indigo-100 text-indigo-800 text-xs font-bold rounded-full flex items-center justify-center flex-shrink-0">3</span>
+                <span>30 days of social content generated</span>
               </div>
             </div>
           </div>
@@ -459,10 +553,10 @@ const InputForm: React.FC<Props> = ({ onSubmit, isLoading, initialData, viewMode
           {/* CTA buttons */}
           <button
             onClick={handleStage1Submit}
-            disabled={isLoading}
+            disabled={isLoading || isPdfExtracting}
             className="w-full py-4 bg-indigo-600 text-white font-bold rounded-xl shadow-lg hover:shadow-indigo-500/30 transition disabled:opacity-50"
           >
-            {isLoading ? 'Analyzing your product...' : 'Generate My Marketing Strategy'}
+            {isLoading ? 'Analysing your business…' : isPdfExtracting ? 'Extracting PDF…' : 'Build My Marketing Strategy'}
           </button>
 
           <div className="text-center">
@@ -471,11 +565,8 @@ const InputForm: React.FC<Props> = ({ onSubmit, isLoading, initialData, viewMode
               onClick={() => setFormStage('stage2')}
               className="text-sm text-slate-500 hover:text-indigo-600 transition underline"
             >
-              Refine details first (recommended for best results)
+              Add industry, budget, brand voice, and more first
             </button>
-            <p className="text-xs text-slate-400 mt-1">
-              Customize industry, budget, brand voice, and more before running the agents
-            </p>
           </div>
         </div>
       </div>
@@ -617,6 +708,36 @@ const InputForm: React.FC<Props> = ({ onSubmit, isLoading, initialData, viewMode
                 <textarea name="one_line_description" value={formData.one_line_description} onChange={handleChange} className={`${inputClass('one_line_description')} h-20`} placeholder="We help [who] do [what] so they can [outcome]" />
                 <p className="text-xs text-slate-500 mt-1">This shapes how all 12 agents understand your product</p>
                 {fieldError('one_line_description')}
+              </div>
+              {/* Business Brief */}
+              <div>
+                <label className="block text-sm font-bold text-slate-700 mb-1">
+                  Business Brief
+                  <span className="text-slate-400 font-normal ml-2">(recommended — highest-value context)</span>
+                </label>
+                <p className="text-xs text-slate-500 mb-2">
+                  Write anything you'd tell an investor or advisor. What problem you solve, who for, how you're different,
+                  what's working in your marketing, what's not. No word limit.
+                </p>
+                <textarea
+                  name="business_brief"
+                  value={formData.business_brief}
+                  onChange={handleChange}
+                  rows={8}
+                  className={`${inputClass('business_brief')} text-sm leading-relaxed`}
+                  placeholder="E.g.: We're a B2B SaaS helping logistics companies track fleet compliance in real time. Our customers are fleet managers at mid-sized trucking companies dealing with surprise regulatory audits. Most competitors are huge ERPs with terrible UX — we're mobile-first, no IT department required..."
+                />
+                <div className="mt-2 flex items-center gap-3">
+                  <label className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border border-dashed cursor-pointer text-xs font-medium transition ${
+                    isPdfExtracting ? 'border-slate-300 text-slate-400 cursor-wait' : 'border-indigo-300 text-indigo-600 hover:border-indigo-500 hover:bg-indigo-50'
+                  }`}>
+                    {isPdfExtracting ? 'Extracting PDF…' : 'Attach PDF (pitch deck / business plan)'}
+                    <input type="file" accept="application/pdf" className="hidden" disabled={isPdfExtracting} onChange={handlePdfUpload} />
+                  </label>
+                  {formData.business_brief && (
+                    <span className="text-xs text-emerald-600 font-medium">{formData.business_brief.length} characters</span>
+                  )}
+                </div>
               </div>
             </div>
           </div>
