@@ -306,6 +306,7 @@ function AppContent({ initialView }: AppContentProps) {
   // Ref mirrors sharedState so async callbacks always read the latest value
   // without needing to be re-created when state changes.
   const stateRef = useRef(sharedState);
+  const cp4SubmittingRef = useRef(false);
   useEffect(() => {
     stateRef.current = sharedState;
   }, [sharedState]);
@@ -1195,6 +1196,8 @@ Please try again or contact support if the issue persists.`);
 
   /** CP4: Content Batch Review submitted → build StyleReference, save, then proceed to roadmap */
   const handleCP4Submit = useCallback(async (feedback: ContentBatchReviewFeedback) => {
+    if (cp4SubmittingRef.current) return; // prevent double-submission
+    cp4SubmittingRef.current = true;
     console.log('[CP4] Content Batch Review submitted:', feedback);
     // Build a lightweight StyleReference from the feedback
     const styleRef = {
@@ -1224,7 +1227,11 @@ Please try again or contact support if the issue persists.`);
     setActiveSubCheckpoint(null);
     // Now proceed to 360° roadmap
     console.log('[CP4] Proceeding to 360° roadmap...');
-    await generate360Roadmap();
+    try {
+      await generate360Roadmap();
+    } finally {
+      cp4SubmittingRef.current = false;
+    }
   }, [currentStrategyId]);
 
   const handleApproveDownload = useCallback(async () => {
@@ -2405,10 +2412,28 @@ Please try again or contact support if the issue persists.`);
                     ...prev,
                     checkpoint_feedback: { ...prev.checkpoint_feedback, checkpoint_5: feedback } as CheckpointFeedbackCollection,
                   }));
+                  if (currentStrategyId) {
+                    const updatedFeedback = {
+                      ...(stateRef.current.checkpoint_feedback ?? {}),
+                      checkpoint_5: feedback,
+                    };
+                    authDb.strategies.update(currentStrategyId, { checkpoint_feedback: updatedFeedback } as any).catch(console.warn);
+                  }
                   setActiveSubCheckpoint(null);
                 }}
                 onSkip={() => setActiveSubCheckpoint(null)}
               />
+            );
+          }
+
+          // Guard: execution phase has no standard phase data to review — show loading state
+          // while generate360Roadmap() completes and navigates to command_center.
+          if (currentPhase === 'execution') {
+            return (
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: '60vh', gap: '16px' }}>
+                <div style={{ width: '48px', height: '48px', border: '4px solid #E5E7EB', borderTopColor: '#6366F1', borderRadius: '50%', animation: 'spin 1s linear infinite' }} />
+                <p style={{ color: '#6B7280', fontSize: '16px', fontWeight: '500' }}>Generating your 360° roadmap…</p>
+              </div>
             );
           }
 
