@@ -28,6 +28,11 @@ export const AGENT_KEY_MAP: Record<string, string> = {
   [AgentID.PERFORMANCE]: 'performance',
   /** Sprint 2: Content Quality Gate agent */
   [AgentID.CONTENT_QUALITY_GATE]: 'quality_gate',
+  /**
+   * Sprint 3: Image Art Director — replaces Visual Conceptor.
+   * Produces a full CinematicBrief per image.
+   */
+  [AgentID.IMAGE_ART_DIRECTOR]: 'image_art_director',
 };
 
 /** Reverse mapping: short key → AgentID */
@@ -162,6 +167,59 @@ export const BANNED_PHRASES: string[] = [
   'double-click on',
   'circle back to',
 ];
+
+// ============================================
+// SPRINT 3 — IMAGE QUALITY CONSTANTS
+// ============================================
+
+/**
+ * Industry-specific visual clichés to avoid in every AI-generated image.
+ * These are injected into every CinematicBrief as the negative prompt base.
+ */
+export const IMAGE_NEGATIVE_PROMPT_BASE =
+  'text, words, letters, typography, watermark, signature, captions, speech bubbles, ' +
+  'stock photo forced smile, fake laugh, cheesy thumbs up, awkward eye contact with camera, ' +
+  'generic open-plan office, white boardroom, cheap desk background, ' +
+  'posed handshake, fist bump, cheers with wine glasses, ' +
+  'generic laptop prop, tablet in hand, smartphone held up, ' +
+  'blurry, low quality, pixelated, overexposed, underexposed, ' +
+  'deformed hands, extra fingers, distorted faces, anatomical errors, ' +
+  'split image artifacts, watercolor bleed, oversaturated, neon glow clutter';
+
+/**
+ * Platform-specific image specifications.
+ * Used by the Image Art Director to produce crop-safe briefs.
+ */
+export const PLATFORM_IMAGE_SPECS = {
+  instagram_square: {
+    platform: 'instagram_square' as const,
+    dimensions: '1080x1080px',
+    aspect_ratio: '1:1',
+    safe_zone: 'Keep key subjects and text within the central 80% (864x864px). Avoid edges.',
+    text_placement_note: 'Mobile feed crops aggressively. Keep face or focal point between 20-80% vertically.',
+  },
+  instagram_portrait: {
+    platform: 'instagram_portrait' as const,
+    dimensions: '1080x1350px',
+    aspect_ratio: '4:5',
+    safe_zone: 'Safe zone: central 1080x960px. Top and bottom 195px may be cut in grid view.',
+    text_placement_note: 'Preferred format — more real estate. Hooks perform best in top third.',
+  },
+  linkedin_banner: {
+    platform: 'linkedin_banner' as const,
+    dimensions: '1200x627px',
+    aspect_ratio: '1.91:1',
+    safe_zone: 'Keep essential elements within central 800x500px. Left 40% may be overlaid by profile photo.',
+    text_placement_note: 'Right side gets more visibility. Avoid text in bottom 80px (mobile crop).',
+  },
+  twitter_header: {
+    platform: 'twitter_header' as const,
+    dimensions: '1500x500px',
+    aspect_ratio: '3:1',
+    safe_zone: 'Safe zone: central 1200x420px. Profile photo overlaps bottom-left corner on desktop.',
+    text_placement_note: 'Mobile shows a center-cropped 600x200px. Keep critical content centered.',
+  },
+};
 
 // ============================================
 // ENVIRONMENT HELPERS

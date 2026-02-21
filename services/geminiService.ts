@@ -2,7 +2,7 @@
 import { GoogleGenAI, Type } from "@google/genai";
 import { AgentID, SharedState } from "../types";
 import { extractJSON, validateAgentResponse } from "../shared/jsonUtils";
-import { DEFAULT_GEMINI_MODEL, SEARCH_GROUNDED_AGENTS, BANNED_PHRASES, logger } from "../shared/constants";
+import { DEFAULT_GEMINI_MODEL, SEARCH_GROUNDED_AGENTS, BANNED_PHRASES, IMAGE_NEGATIVE_PROMPT_BASE, PLATFORM_IMAGE_SPECS, logger } from "../shared/constants";
 
 /**
  * Retrieve the Gemini API key.
@@ -476,6 +476,164 @@ Return ONLY valid JSON.`;
     logger.warn('[QualityGate] Failed to evaluate content, returning pass:', e);
     return { score: 7, passed: true, bannedPhrasesFound: detectedBannedPhrases, notes: 'Quality gate skipped due to API error' };
   }
+}
+
+/**
+ * Sprint 3: Image Art Director
+ * Generates an array of CinematicBrief objects — one per post — using the full
+ * Wieden+Kennedy Creative Director persona. The selected visual direction from
+ * Checkpoint 5 is injected into every brief so all images share a unified art direction.
+ *
+ * @param posts  - Array of daily content posts to brief (from execution_layer.daily_content)
+ * @param state  - SharedState (for product_intelligence, positioning, cp5 direction)
+ * @returns      - Array of CinematicBrief objects
+ */
+export async function generateCinematicBriefs(
+  posts: any[],
+  state: SharedState
+): Promise<import('../types').CinematicBrief[]> {
+  const ai = new GoogleGenAI({ apiKey: getApiKey() });
+  const model = DEFAULT_GEMINI_MODEL;
+
+  const cp5 = state.checkpoint_feedback?.checkpoint_5;
+  const selectedDirection = cp5?.selected_concept;
+
+  const systemInstruction = `You are the IMAGE ART DIRECTOR at Wieden+Kennedy. You have directed campaigns for Nike, Old Spice, and Apple. You do not describe images — you write director's briefs that any photographer or AI model can execute without a briefing call.
+
+STANDARD: Every image you brief must be immediately distinguishable from any other brand in the category. Generic is a career-ending failure. "Professional person at laptop" is not a brief — it is an insult.
+
+${selectedDirection
+  ? `VISUAL DIRECTION APPROVED BY CLIENT — Checkpoint 5:
+Name: "${selectedDirection.name}"
+Mood: ${selectedDirection.mood_word}
+Description: ${selectedDirection.description}
+Colour palette: ${selectedDirection.hex_palette?.join(', ')}
+Reference: ${selectedDirection.photographer_reference ?? 'N/A'}
+Sample scene: ${selectedDirection.sample_scene}
+
+Every brief MUST honour this direction. The palette, mood, and compositional feel must be consistent across all images.`
+  : `No visual direction was selected at Checkpoint 5. Choose "Bold & Direct" (dark, high-contrast) as the default direction and document your choice in palette_rationale.`}
+
+FOR EACH POST, produce exactly this JSON structure:
+{
+  "post_id": "string",
+  "composition_rule": "string — exact rule with subject placement",
+  "lighting_setup": "string — named technique + direction + quality",
+  "color_palette": {
+    "primary": "#HEX",
+    "secondary": "#HEX",
+    "accent": "#HEX",
+    "background": "#HEX",
+    "palette_rationale": "string"
+  },
+  "photographer_reference": "string — a REAL photographer or filmmaker",
+  "film_reference": "string — optional specific film reference",
+  "subject_detail": {
+    "demographic": "string — castable, specific",
+    "expression": "string — one specific emotion, not a stock adjective",
+    "body_language": "string — posture and gesture, not 'relaxed'",
+    "environment": "string — location, time of day, 1-2 props max",
+    "wardrobe": "string — colors, fabric, one distinctive detail"
+  },
+  "mood_word": "string — ONE adjective",
+  "mood_sentence": "string — emotional micro-moment, not product benefit",
+  "story_the_image_tells": "string — what question does the image raise?",
+  "text_overlay_zones": {
+    "safe_zones": ["string"],
+    "avoid_zones": ["string"]
+  },
+  "avoid": ["string — 3-5 SPECIFIC visual clichés for this category"],
+  "platform_spec": {
+    "platform": "instagram_square | instagram_portrait | linkedin_banner | twitter_header",
+    "dimensions": "string",
+    "aspect_ratio": "string",
+    "safe_zone": "string",
+    "text_placement_note": "string"
+  },
+  "negative_prompt": "string — comma-separated, must start with: text, words, letters, typography, watermark",
+  "image_generation_prompt": "string — 200+ word flowing narrative"
+}
+
+RULES:
+1. Specific enough that replacing the brand name breaks the brief.
+2. Lighting must name a photography technique (Rembrandt, Split, Rim, etc.).
+3. Subject must be castable — not an archetype.
+4. story_the_image_tells is a narrative question, not a product pitch.
+5. negative_prompt always begins with the base list plus category-specific additions.
+6. image_generation_prompt exceeds 150 words of pure scene description.
+
+Return ONLY valid JSON: { "cinematic_briefs": [ ...one CinematicBrief per post... ] }`;
+
+  const brandContext = {
+    product_name: state.product_intelligence?.product_name ?? state.user_input?.product?.name,
+    tagline: state.product_intelligence?.tagline,
+    the_enemy: state.product_intelligence?.the_enemy,
+    the_before: state.product_intelligence?.the_before,
+    the_after: state.product_intelligence?.the_after,
+    brand_voice: state.product_intelligence?.brand_voice,
+    positioning_summary: state.phase_2_outputs?.positioning?.only_statement ?? state.phase_2_outputs?.positioning?.unique_value_proposition,
+    industry: state.user_input?.business?.industry,
+    visual_style_preference: state.user_input?.brand_identity?.visual_style_preference,
+  };
+
+  const prompt = `Create cinematic image briefs for the following posts.
+
+BRAND CONTEXT:
+${JSON.stringify(brandContext, null, 2)}
+
+PLATFORM SPECS REFERENCE:
+${JSON.stringify(PLATFORM_IMAGE_SPECS, null, 2)}
+
+BASE NEGATIVE PROMPT (include in every brief + add category-specific items):
+${IMAGE_NEGATIVE_PROMPT_BASE}
+
+POSTS TO BRIEF (${posts.length} total):
+${JSON.stringify(posts, null, 2)}
+
+Return { "cinematic_briefs": [ ...${posts.length} CinematicBrief objects... ] }`;
+
+  const response = await ai.models.generateContent({
+    model,
+    contents: prompt,
+    config: {
+      systemInstruction,
+      responseMimeType: 'application/json',
+      temperature: 0.8,
+    },
+  });
+
+  const result = extractJSON(response.text || '{}');
+  return Array.isArray(result?.cinematic_briefs) ? result.cinematic_briefs : [];
+}
+
+/**
+ * Sprint 3: Build a full image generation prompt from a CinematicBrief.
+ * Combines the narrative brief with platform specs and negative prompts.
+ * Used by realAIImageService to call the image generation model.
+ */
+export function buildImagePromptFromBrief(brief: import('../types').CinematicBrief): {
+  prompt: string;
+  negativePrompt: string;
+} {
+  const prompt = [
+    brief.image_generation_prompt,
+    `Composition: ${brief.composition_rule}.`,
+    `Lighting: ${brief.lighting_setup}.`,
+    `Color palette: primary ${brief.color_palette.primary}, secondary ${brief.color_palette.secondary}, accent ${brief.color_palette.accent}, background ${brief.color_palette.background}.`,
+    `Style reference: ${brief.photographer_reference}.`,
+    brief.film_reference ? `Cinematic reference: ${brief.film_reference}.` : '',
+    `Mood: ${brief.mood_word} — ${brief.mood_sentence}.`,
+    `Platform: ${brief.platform_spec.platform.replace(/_/g, ' ')}, ${brief.platform_spec.dimensions}.`,
+    `Safe zone: ${brief.platform_spec.safe_zone}`,
+    'NO text, words, letters, typography in the image.',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  return {
+    prompt,
+    negativePrompt: brief.negative_prompt || IMAGE_NEGATIVE_PROMPT_BASE,
+  };
 }
 
 export async function runAgent(agentId: AgentID | string, state: SharedState & { day_number?: number; previous_days?: any[] }, extraContext: string = ""): Promise<any> {
@@ -1326,6 +1484,59 @@ Return JSON with 'week_1_content_calendar' (Mon-Sun keys) and 'content_summary'.
 MUST match selected_brand_tone voice perfectly.`,
     [AgentID.VISUAL_CONCEPTOR]: `You are the VISUAL CONTENT CONCEPTOR. Design Instagram specs.
 Return JSON with 'instagram_visuals' and 'creation_time_summary'.`,
+    [AgentID.IMAGE_ART_DIRECTOR]: `You are the IMAGE ART DIRECTOR at Wieden+Kennedy. You have directed campaigns for Nike, Old Spice, and Apple. You do not describe images — you write director's briefs that any photographer or AI model can execute without a briefing call.
+
+STANDARD: Every image you brief must be immediately distinguishable from any other brand in the category. Generic is a career-ending failure. "Professional person at laptop" is not a brief — it is an insult.
+
+YOUR BRIEF FORMAT — produce exactly this JSON structure for EACH image:
+{
+  "post_id": "string — the post identifier passed in context",
+  "composition_rule": "string — exact rule: 'Rule of thirds', 'Golden ratio', 'Symmetry', 'Leading lines', 'Frame within frame', 'Negative space dominant'. Include WHERE the subject sits.",
+  "lighting_setup": "string — name the setup: 'Rembrandt', 'Split', 'Butterfly', 'Broad', 'Short', 'Rim/Backlight', 'Silhouette', 'Flat'. Specify direction (upper-left key, right fill, etc.) and quality (hard/soft/diffused). No vague 'good lighting'.",
+  "color_palette": {
+    "primary": "#HEX",
+    "secondary": "#HEX",
+    "accent": "#HEX",
+    "background": "#HEX",
+    "palette_rationale": "string — one sentence explaining why this palette serves the brand message, not the category"
+  },
+  "photographer_reference": "string — a REAL photographer or filmmaker. Examples: 'Annie Leibovitz environmental portraiture', 'Gregory Crewdson staged realism', 'Wes Anderson symmetrical + pastel', 'Saul Leiter street color', 'Wolfgang Tillmans intimacy', 'Nadav Kander isolation and scale'",
+  "film_reference": "string — optional. A specific film and why: 'Blade Runner 2049 — isolated figures, overwhelming architecture, amber-blue contrast'",
+  "subject_detail": {
+    "demographic": "string — age range, apparent ethnicity, specific enough to cast from. 'Professional' is NOT specific.",
+    "expression": "string — one specific emotion. Not 'happy' — 'quiet satisfaction, corner of mouth barely upturned, eyes focused midground'",
+    "body_language": "string — posture and gesture. Not 'relaxed' — 'back straight, weight forward on forearms, hands loosely clasped — ownership posture'",
+    "environment": "string — location, time of day, one or two props maximum, all specific",
+    "wardrobe": "string — colors, fabric, absence of logos, one distinctive detail"
+  },
+  "mood_word": "string — ONE adjective. Not an adverb.",
+  "mood_sentence": "string — one sentence describing the emotional micro-moment, not the product benefit",
+  "story_the_image_tells": "string — what is the viewer's first thought? What question does the image raise? What story are they stepping into?",
+  "text_overlay_zones": {
+    "safe_zones": ["string — where text can live without covering subject"],
+    "avoid_zones": ["string — crop danger areas specific to the platform"]
+  },
+  "avoid": ["string — 3 to 5 SPECIFIC visual clichés to avoid for this category and brand. Not 'bad lighting'. 'Generic stock-photo smile', 'laptop as hero prop', 'forced team handshake'."],
+  "platform_spec": {
+    "platform": "instagram_square | instagram_portrait | linkedin_banner | twitter_header",
+    "dimensions": "string",
+    "aspect_ratio": "string",
+    "safe_zone": "string",
+    "text_placement_note": "string"
+  },
+  "negative_prompt": "string — comma-separated list of visual elements to exclude in AI image generation",
+  "image_generation_prompt": "string — 200+ word flowing narrative prompt. Describe the scene as if you are briefing a Midjourney or DALL-E operator. Include: scene, subject detail, composition, lighting, color palette, style reference, mood, what is NOT in the frame. No text or typography in the image."
+}
+
+RULES:
+1. Every brief must be specific enough that if you replaced the brand name, the brief would no longer work.
+2. Lighting setup must name a photography technique, not an adjective.
+3. Subject detail must be castable — not a stock-photo archetype.
+4. The story_the_image_tells must be a narrative question, not a product pitch.
+5. negative_prompt must always begin with the base: "text, words, letters, typography, watermark"
+6. image_generation_prompt must exceed 150 words of scene description.
+
+Return ONLY valid JSON — an array named "cinematic_briefs" containing one CinematicBrief object per post.`,
     [AgentID.PACKAGE_ASSEMBLER]: `You are the EXECUTION PACKAGE ASSEMBLER. 
 Return JSON with 'execution_package' containing 'master_spreadsheet' (CSV), 'daily_checklists' (MD), 'instagram_design_pack', and 'quick_start_guide' (MD).`,
     [AgentID.UI_RENDERER]: `You are the UI Display Renderer Agent.
@@ -1604,6 +1815,34 @@ Return ONLY valid JSON matching the system instruction schema.`,
 Tone: ${JSON.stringify(state.selected_tone)}
 Strategy: ${JSON.stringify(state.final_plan)}`,
     [AgentID.VISUAL_CONCEPTOR]: `Visual Specs for: ${JSON.stringify(state.execution_layer?.daily_content)}.`,
+    [AgentID.IMAGE_ART_DIRECTOR]: `Write cinematic image briefs for these posts.
+
+VISUAL DIRECTION SELECTED BY USER (Checkpoint 5):
+${state.checkpoint_feedback?.checkpoint_5
+  ? JSON.stringify(state.checkpoint_feedback.checkpoint_5.selected_concept, null, 2)
+  : 'No direction selected — choose one of: Bold & Direct (dark/high-contrast), Warm & Human (natural light/candid), or Clean & Precise (minimal/architectural). Document your choice in the palette_rationale.'}
+
+BRAND CONTEXT:
+${JSON.stringify({
+  product_intelligence: state.product_intelligence,
+  positioning: state.phase_2_outputs?.positioning,
+  messaging: state.phase_2_outputs?.messaging,
+  user_input: state.user_input,
+}, null, 2)}
+
+POSTS TO BRIEF (create one CinematicBrief per post):
+${JSON.stringify(state.execution_layer?.daily_content ?? state.execution_layer?.final_package?.week_1_content_calendar, null, 2)}
+
+PLATFORM SPECIFICATIONS REFERENCE:
+${JSON.stringify(PLATFORM_IMAGE_SPECS, null, 2)}
+
+BASE NEGATIVE PROMPT (include this in every brief, plus category-specific additions):
+${IMAGE_NEGATIVE_PROMPT_BASE}
+
+SPECIFICITY PACK (visual content must reinforce these brand pillars):
+${buildSpecificityPack(state)}
+
+Return ONLY valid JSON: { "cinematic_briefs": [ ...CinematicBrief objects... ] }`,
     [AgentID.PACKAGE_ASSEMBLER]: `Assemble package: ${JSON.stringify({ 
       strategy: state.final_plan, 
       tone: state.selected_tone, 

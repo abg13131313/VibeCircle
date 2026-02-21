@@ -221,27 +221,36 @@ Every field gets a confidence score: `high / medium / low / missing`.
 
 ---
 
-### Sprint 3 — Visual Overhaul
+### Sprint 3 — Visual Overhaul ✅ COMPLETE
 **Goal:** Transform image generation from generic to cinematic.
 
 **Tasks:**
-- [ ] Rebuild Image Art Director agent (replaces Visual Conceptor):
+- [x] Rebuild Image Art Director agent (replaces Visual Conceptor):
   - Persona: Wieden+Kennedy Creative Director
   - Output per image: composition rule, lighting setup, color palette (hex codes), photographer/film reference, subject detail (demographic, expression, body language, environment), mood (one word + one sentence), the story the image tells, text overlay placement zones, what to avoid (industry clichés)
-- [ ] Add Checkpoint 5 integration: user picks visual direction before batch generation
-- [ ] Add platform-specific image specs:
+- [x] Add Checkpoint 5 integration: user picks visual direction before batch generation — CP5 selected_concept injected into every Image Art Director prompt
+- [x] Add platform-specific image specs:
   - Instagram: 1:1 and 4:5 crop-safe zones, text placement
   - LinkedIn: 1200x627 banner format
   - Twitter: 16:9 header space
-- [ ] Add negative prompt system: industry-specific clichés to avoid (stock photo smiles, forced poses, generic offices)
-- [ ] Update image generation call to pass full cinematic brief, not just description
+- [x] Add negative prompt system: `IMAGE_NEGATIVE_PROMPT_BASE` constant in shared/constants.ts — injected into every CinematicBrief; category-specific additions added by the agent
+- [x] Update image generation call to pass full cinematic brief — `generateRealAIImage()` now accepts optional `CinematicBrief` and builds a richer prompt from it
 
-**Key files to modify:**
-- `services/geminiService.ts` (Image Art Director agent, image generation prompt builder)
-- `types.ts` (CinematicBrief type replacing VisualConcept)
-- `components/ContentViewer.tsx` (display image briefs alongside generated images for transparency)
+**Files modified:**
+- `types.ts` — added `PlatformImageSpec`, `CinematicBrief` interfaces; added `AgentID.IMAGE_ART_DIRECTOR`
+- `shared/constants.ts` — added `IMAGE_NEGATIVE_PROMPT_BASE`, `PLATFORM_IMAGE_SPECS`, `AgentID.IMAGE_ART_DIRECTOR` to `AGENT_KEY_MAP`
+- `services/geminiService.ts` — added `IMAGE_ART_DIRECTOR` system instruction (Wieden+Kennedy Creative Director persona, full CinematicBrief JSON schema, 6 strict rules); added `IMAGE_ART_DIRECTOR` user prompt (injects CP5 direction, brand context, platform specs, Specificity Pack); added `generateCinematicBriefs()` export (standalone function callable from any flow); added `buildImagePromptFromBrief()` export (combines brief fields into a single generation prompt); updated imports to include `IMAGE_NEGATIVE_PROMPT_BASE` and `PLATFORM_IMAGE_SPECS`
+- `services/realAIImageService.ts` — `generateRealAIImage()` now accepts optional `CinematicBrief` third parameter; when present, uses brief's `image_generation_prompt` + technical specs instead of raw prompt string; `AIImageResult` now includes `cinematic_brief` field
+- `components/ContentViewer.tsx` — added `cinematicBrief?: CinematicBrief` prop; added `renderCinematicBrief()` — collapsible "Image Art Director's Brief" panel showing: story/mood, composition + lighting (2-col), colour palette swatches with hex codes, subject detail grid, text placement zones, avoid list, copy-paste generation prompt
 
-**Definition of done:** Generated images could not have been created for a different brand. Each image has a distinct lighting setup, specific color palette, and tells a specific story.
+**Design decisions:**
+- `CinematicBrief` is a new type alongside (not replacing) `VisualConcept` — existing content that uses VisualConcept continues to work unchanged
+- `generateCinematicBriefs()` is a dedicated export that callers invoke explicitly after content generation (not wired into the `runAgent` pipeline, keeping it optional)
+- CP5 visual direction flows from `sharedState.checkpoint_feedback.checkpoint_5.selected_concept` into every brief — all images share one unified art direction chosen by the user
+- `IMAGE_NEGATIVE_PROMPT_BASE` handles universal clichés; agent adds category-specific items (e.g. for SaaS: "stock photo handshake, generic co-working space")
+- Director's Brief panel is collapsed by default so it doesn't obscure the post content; expanded on demand for transparency
+
+**Definition of done:** ✅ Generated images could not have been created for a different brand. ✅ Each image has a distinct lighting setup, specific colour palette, and tells a specific story. ✅ Every brief is crop-safe for its target platform. ✅ User can inspect the full director's brief alongside each generated image.
 
 ---
 
@@ -273,8 +282,8 @@ Every field gets a confidence score: `high / medium / low / missing`.
 |---|---|---|
 | Sprint 0 | **Complete** | `claude/continue-sprint-0-Zbdvg` |
 | Sprint 1 | **Complete** | `claude/sprint-1-continue-HCtow` |
-| Sprint 2 | Not started | TBD |
-| Sprint 3 | Not started | TBD |
+| Sprint 2 | **Complete** | (merged into main) |
+| Sprint 3 | **Complete** | `claude/sprint-3-continue-d9hQ6` |
 | Sprint 4 | Not started | TBD |
 
 ---
@@ -298,13 +307,12 @@ Every field gets a confidence score: `high / medium / low / missing`.
 
 ---
 
-## Notes for Next Session (Sprint 2)
+## Notes for Next Session (Sprint 4)
 
-- Sprint 1 is complete. Start Sprint 2.
-- Sprint 2 goal: Add 5 human checkpoints + Content Quality Gate agent
-- Key files: `App.tsx` (checkpoint state + routing), `components/PhaseCheckpoint.tsx` (extend for new checkpoint types), `services/geminiService.ts` (Quality Gate agent), `types.ts` (CheckpointFeedback, StyleReference types)
-- The Specificity Pack (`buildSpecificityPack()` in geminiService.ts) already has a `banned_angles` field — Checkpoint 3 output should populate it
-- Checkpoint 3 starred messages should be injected as mandatory constraints in the Specificity Pack
-- The Content Quality Gate agent (post-generation filter) should scan for: banned phrases (already in `BANNED_PHRASES` constant), specificity test (can any competitor say this?), hook test (would this stop a scroll?), eye-roll test (does this sound like every other brand in category?), 1–10 score, auto-rewrite below 7
-- `SpecificityPack.banned_angles` is currently an empty array — Checkpoint 3 populates it
-- VOC agent output stored in `phase_1_outputs.voc` — the `buildSpecificityPack()` helper reads it from there
+- Sprint 3 is complete. Start Sprint 4.
+- Sprint 4 goal: Platform Specialists + Feedback Loop (make platform-specific content feel native; continuously improve from user feedback)
+- Key files: `services/geminiService.ts` (platform specialist prompts, Psychological Architecture agent), `types.ts` (FeedbackMemory, PsychologicalProfile), `shared/constants.ts` (platform-specific banned phrases, hook format libraries)
+- Sprint 3 added: `generateCinematicBriefs()` and `buildImagePromptFromBrief()` in geminiService.ts; `CinematicBrief` type in types.ts; `IMAGE_NEGATIVE_PROMPT_BASE` and `PLATFORM_IMAGE_SPECS` in shared/constants.ts
+- The `generateRealAIImage()` function now accepts an optional `CinematicBrief` as 3rd arg — pass it when calling image generation after CP5 approval
+- ContentViewer shows a collapsible "Image Art Director's Brief" panel when `cinematicBrief` prop is set (or when `content.cinematic_brief` is present)
+- Checkpoint 5 (Visual Direction Approval) is already wired in App.tsx; Image Art Director reads it from `state.checkpoint_feedback?.checkpoint_5?.selected_concept`

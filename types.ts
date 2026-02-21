@@ -1058,6 +1058,76 @@ export interface CheckpointFeedbackCollection {
 }
 
 // ============================================
+// SPRINT 3 — CINEMATIC VISUAL TYPES
+// ============================================
+
+/**
+ * Platform-specific image specifications.
+ * Ensures every brief is crop-safe for the intended platform.
+ */
+export interface PlatformImageSpec {
+  platform: 'instagram_square' | 'instagram_portrait' | 'linkedin_banner' | 'twitter_header';
+  dimensions: string;          // e.g. "1080x1080px"
+  aspect_ratio: string;        // e.g. "1:1"
+  safe_zone: string;           // Where text/logos can live safely
+  text_placement_note: string; // Platform-specific cropping warning
+}
+
+/**
+ * A cinematic image brief produced by the Image Art Director agent.
+ * Replaces the generic VisualConcept / image_generation_prompt string.
+ * Every field is mandatory — no placeholders accepted.
+ */
+export interface CinematicBrief {
+  post_id: string;
+
+  // Art direction
+  composition_rule: string;          // e.g. "Rule of thirds — subject at left intersection, negative space right"
+  lighting_setup: string;            // e.g. "Single Rembrandt key light from upper left, soft fill from right, no hard shadows"
+  color_palette: {
+    primary: string;                  // Hex code
+    secondary: string;                // Hex code
+    accent: string;                   // Hex code
+    background: string;               // Hex code
+    palette_rationale: string;        // Why these colors serve the brand and message
+  };
+  photographer_reference: string;    // e.g. "Annie Leibovitz environmental portraiture" or "Wes Anderson symmetrical compositions"
+  film_reference?: string;           // e.g. "Blade Runner 2049 — isolated figures in vast spaces"
+
+  // Subject
+  subject_detail: {
+    demographic: string;              // e.g. "Late-30s woman, South Asian, natural makeup, relaxed expression"
+    expression: string;               // e.g. "Quiet confidence, slight upturn at corner of mouth — not a full smile"
+    body_language: string;            // e.g. "Leaning forward, elbows on desk, engaged — ownership posture"
+    environment: string;              // e.g. "Minimal home office, single potted plant, morning light from left window"
+    wardrobe?: string;                // e.g. "Muted navy linen shirt, no logos, no watches"
+  };
+
+  // Mood & story
+  mood_word: string;                 // Single adjective: e.g. "Determined"
+  mood_sentence: string;             // e.g. "The moment before a decision that changes everything"
+  story_the_image_tells: string;     // e.g. "She already knows the answer — she's just confirming it"
+
+  // Text overlay
+  text_overlay_zones: {
+    safe_zones: string[];             // e.g. ["bottom-left third", "top strip above subject"]
+    avoid_zones: string[];            // e.g. ["center of frame — subject's face", "right edge — crops on mobile"]
+  };
+
+  // What NOT to do
+  avoid: string[];                   // e.g. ["stock-photo smile", "forced eye contact with camera", "generic office background", "laptop as prop"]
+
+  // Platform specs
+  platform_spec: PlatformImageSpec;
+
+  // Negative prompt for AI image generation
+  negative_prompt: string;
+
+  // Final narrative prompt (200+ words) for AI image generation
+  image_generation_prompt: string;
+}
+
+// ============================================
 // AGENT IDs
 // ============================================
 
@@ -1085,4 +1155,11 @@ export enum AgentID {
   UI_RENDERER = 'agent_ui_renderer',
   /** Sprint 2: Content Quality Gate — post-generation filter, scores 1-10, auto-rewrites below 7 */
   CONTENT_QUALITY_GATE = 'agent_21_quality_gate',
+  /**
+   * Sprint 3: Image Art Director — replaces Visual Conceptor.
+   * Wieden+Kennedy Creative Director persona. Produces a full CinematicBrief
+   * per image: composition rule, lighting, palette, photographer reference,
+   * subject detail, mood sentence, story, text placement zones, and what to avoid.
+   */
+  IMAGE_ART_DIRECTOR = 'agent_22_image_art_director',
 }
