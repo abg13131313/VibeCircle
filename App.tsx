@@ -5,7 +5,17 @@ import { UserInput, AgentProgress, AgentID, SharedState, ProductSnapshot } from 
 import InputForm from './components/InputForm';
 import ProgressTracker from './components/ProgressTracker';
 import StrategyDisplay from './components/StrategyDisplay';
-import { runAgent, compileFinalPlan, sleep, runContentQualityGate, generateCinematicBriefs } from './services/geminiService';
+import {
+  runAgent,
+  compileFinalPlan,
+  sleep,
+  runContentQualityGate,
+  generateCinematicBriefs,
+  runPsychologicalArchitecture,
+  applyCP1CorrectionsToState,
+  analyzeStarredPosts,
+  updateFeedbackMemory,
+} from './services/geminiService';
 import { exportToPDF, getPhaseFilename } from './utils/pdfExport';
 import { DailyContentProgress } from './components/DailyContentProgress';
 import { saveStrategyToLocal } from './utils/localStorage';
@@ -687,6 +697,21 @@ function AppContent({ initialView }: AppContentProps) {
       }
       console.log('✅ Phase 2 (All 4 agents) complete');
 
+      // Sprint 4: Run Psychological Architecture agent after Phase 2 so it has
+      // both positioning and messaging outputs available.
+      try {
+        console.log('🧠 Running Psychological Architecture agent...');
+        const psychProfile = await runPsychologicalArchitecture(state);
+        state.psychological_profile = psychProfile;
+        setSharedState({ ...state });
+        console.log('✅ Psychological Architecture complete — villain:', psychProfile.the_villain?.substring(0, 60));
+        if (currentStrategyId) {
+          authDb.strategies.update(currentStrategyId, { psychological_profile: psychProfile } as any).catch(console.warn);
+        }
+      } catch (e) {
+        console.warn('⚠️ Psychological Architecture failed (non-fatal):', e);
+      }
+
       setCurrentPhase('phase2');
 
       const renderSuccess = await triggerUIRender(state.phase_2_outputs, "Phase 2 Strategy Checkpoint");
@@ -1179,17 +1204,24 @@ Please try again or contact support if the issue persists.`);
 
   // ─── Sprint 2: Human Checkpoint Handlers ─────────────────────────────────
 
-  /** CP1: Research Validation submitted → save feedback, clear sub-checkpoint → show Phase 1 data review */
+  /** CP1: Research Validation submitted → save feedback, apply corrections to product_intelligence, clear sub-checkpoint */
   const handleCP1Submit = useCallback((feedback: ResearchValidationFeedback) => {
     console.log('[CP1] Research Validation submitted:', feedback);
-    setSharedState(prev => ({
-      ...prev,
-      checkpoint_feedback: {
-        ...prev.checkpoint_feedback,
-        checkpoint_1: feedback,
-      } as CheckpointFeedbackCollection,
-    }));
-    setActiveSubCheckpoint(null); // Fall through to standard PhaseCheckpoint (Phase 1 data review)
+    setSharedState(prev => {
+      // Sprint 4: Apply CP1 corrections (remove/add competitors, audience corrections)
+      // back into product_intelligence and phase_1_outputs so Phase 2 sees corrected data.
+      const withFeedback = {
+        ...prev,
+        checkpoint_feedback: {
+          ...prev.checkpoint_feedback,
+          checkpoint_1: feedback,
+        } as CheckpointFeedbackCollection,
+      };
+      const corrected = applyCP1CorrectionsToState(withFeedback);
+      console.log('[CP1] Corrections applied to product_intelligence and competitor outputs');
+      return corrected;
+    });
+    setActiveSubCheckpoint(null);
   }, []);
 
   /** CP2: Positioning Approved → advance to CP3 (Message Approval) */
@@ -1214,61 +1246,120 @@ Please try again or contact support if the issue persists.`);
     proceedToStrategy();
   }, []);
 
-  /** CP3: Message Approval submitted → save feedback (updates Specificity Pack), clear sub-checkpoint → show Phase 2 data review */
+  /** CP3: Message Approval submitted → save feedback (updates Specificity Pack + FeedbackMemory), clear sub-checkpoint → show Phase 2 data review */
   const handleCP3Submit = useCallback((feedback: MessageApprovalFeedback) => {
     console.log('[CP3] Message Approval submitted:', feedback);
-    console.log('[CP3] Starred messages (will be mandatory in Specificity Pack):', feedback.starred_messages);
-    console.log('[CP3] Flagged messages (will be banned angles):', feedback.flagged_messages);
-    setSharedState(prev => ({
-      ...prev,
-      checkpoint_feedback: {
-        ...prev.checkpoint_feedback,
-        checkpoint_3: feedback,
-      } as CheckpointFeedbackCollection,
-    }));
-    // Persist to DB
-    if (currentStrategyId) {
-      const updatedFeedback = {
-        ...(stateRef.current.checkpoint_feedback ?? {}),
-        checkpoint_3: feedback,
-      };
-      authDb.strategies.update(currentStrategyId, { checkpoint_feedback: updatedFeedback } as any).catch(console.warn);
-    }
-    setActiveSubCheckpoint(null); // Fall through to standard Phase 2 data review
-  }, [currentStrategyId]);
+    console.log('[CP3] Starred messages (mandatory in Specificity Pack):', feedback.starred_messages);
+    console.log('[CP3] Flagged messages (banned angles):', feedback.flagged_messages);
 
-  /** CP4: Content Batch Review submitted → build StyleReference, save, then proceed to roadmap */
-  const handleCP4Submit = useCallback(async (feedback: ContentBatchReviewFeedback) => {
-    if (cp4SubmittingRef.current) return; // prevent double-submission
-    cp4SubmittingRef.current = true;
-    console.log('[CP4] Content Batch Review submitted:', feedback);
-    // Build a lightweight StyleReference from the feedback
-    const styleRef = {
-      starred_post_count: feedback.starred_post_ids.length,
-      common_voice_patterns: [],
-      hook_style: 'To be derived from starred posts',
-      tone_descriptors: [],
-      avoid_patterns: [],
-      raw_feedback: feedback.free_text_feedback,
-    };
+    // Sprint 4: compute updated memory BEFORE setSharedState so we can persist it too
+    const updatedMemory = updateFeedbackMemory(stateRef.current.feedback_memory, {
+      mandatory_angles: feedback.starred_messages,
+      banned_angles: feedback.flagged_messages,
+      ...(feedback.missing_message_note
+        ? { tone_shift_note: `Missing angle flagged at CP3: ${feedback.missing_message_note}` }
+        : {}),
+    });
+
     setSharedState(prev => ({
       ...prev,
+      feedback_memory: updatedMemory,
       checkpoint_feedback: {
         ...prev.checkpoint_feedback,
-        checkpoint_4: feedback,
-        style_reference: styleRef,
+        checkpoint_3: feedback,
       } as CheckpointFeedbackCollection,
     }));
+
+    // Persist checkpoint feedback + feedback memory to DB
     if (currentStrategyId) {
       const updatedFeedback = {
         ...(stateRef.current.checkpoint_feedback ?? {}),
-        checkpoint_4: feedback,
-        style_reference: styleRef,
+        checkpoint_3: feedback,
       };
-      authDb.strategies.update(currentStrategyId, { checkpoint_feedback: updatedFeedback } as any).catch(console.warn);
+      authDb.strategies.update(currentStrategyId, {
+        checkpoint_feedback: updatedFeedback,
+        feedback_memory: updatedMemory,
+      } as any).catch(console.warn);
     }
     setActiveSubCheckpoint(null);
-    // Now proceed to 360° roadmap
+  }, [currentStrategyId]);
+
+  /** CP4: Content Batch Review submitted → AI-analyze starred posts → build StyleReference → update FeedbackMemory → proceed to roadmap */
+  const handleCP4Submit = useCallback(async (feedback: ContentBatchReviewFeedback) => {
+    if (cp4SubmittingRef.current) return;
+    cp4SubmittingRef.current = true;
+    console.log('[CP4] Content Batch Review submitted:', feedback);
+
+    // Sprint 4: AI-analyze starred vs flagged posts to extract real voice patterns
+    const currentState = stateRef.current;
+    const allContent: any[] = currentState.execution_layer?.daily_content ?? [];
+
+    const starredPosts = allContent.filter((p: any) =>
+      feedback.starred_post_ids.includes(p.id ?? p.post_id ?? '')
+    );
+    const flaggedPosts = allContent.filter((p: any) =>
+      feedback.flagged_post_ids.includes(p.id ?? p.post_id ?? '')
+    );
+
+    console.log('[CP4] Running AI analysis on', starredPosts.length, 'starred posts and', flaggedPosts.length, 'flagged posts...');
+    let styleRef;
+    try {
+      styleRef = await analyzeStarredPosts(
+        starredPosts,
+        flaggedPosts,
+        feedback.free_text_feedback,
+        currentState
+      );
+      console.log('[CP4] StyleReference built:', styleRef.common_voice_patterns.length, 'patterns found, hook_style:', styleRef.hook_style);
+    } catch (e) {
+      console.warn('[CP4] analyzeStarredPosts failed, using fallback:', e);
+      styleRef = {
+        starred_post_count: feedback.starred_post_ids.length,
+        common_voice_patterns: [],
+        hook_style: '',
+        tone_descriptors: [],
+        avoid_patterns: [],
+        raw_feedback: feedback.free_text_feedback,
+      };
+    }
+
+    // Sprint 4: compute updated memory BEFORE setSharedState so we can persist it
+    const cp4Memory = updateFeedbackMemory(stateRef.current.feedback_memory, {
+      starred_post_ids: feedback.starred_post_ids,
+      style_patterns: styleRef.common_voice_patterns,
+      hook_style: styleRef.hook_style || stateRef.current.feedback_memory?.hook_style,
+      ...(feedback.free_text_feedback
+        ? { tone_shift_note: feedback.free_text_feedback }
+        : {}),
+      week_number: 1,
+      week_starred_ids: feedback.starred_post_ids,
+      week_flagged_ids: feedback.flagged_post_ids,
+      week_feedback_notes: feedback.free_text_feedback,
+      week_style_patterns: styleRef.common_voice_patterns,
+    });
+
+    setSharedState(prev => ({
+      ...prev,
+      feedback_memory: cp4Memory,
+      checkpoint_feedback: {
+        ...prev.checkpoint_feedback,
+        checkpoint_4: feedback,
+        style_reference: styleRef,
+      } as CheckpointFeedbackCollection,
+    }));
+
+    if (currentStrategyId) {
+      const updatedFeedback = {
+        ...(stateRef.current.checkpoint_feedback ?? {}),
+        checkpoint_4: feedback,
+        style_reference: styleRef,
+      };
+      authDb.strategies.update(currentStrategyId, {
+        checkpoint_feedback: updatedFeedback,
+        feedback_memory: cp4Memory,
+      } as any).catch(console.warn);
+    }
+    setActiveSubCheckpoint(null);
     console.log('[CP4] Proceeding to 360° roadmap...');
     try {
       await generate360Roadmap();
