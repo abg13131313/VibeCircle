@@ -7,6 +7,9 @@ export interface UserInput {
     name: string;
     url: string;
     one_line_description: string;
+    /** Owner's freeform business description — their own words, brain dump, pitch, or PDF extract.
+     *  This is the highest-priority context source for the PRODUCT_INTELLIGENCE agent. */
+    business_brief?: string;
   };
   business: {
     industry: string;
@@ -887,11 +890,24 @@ export interface ProductIntelligenceData {
   contrarian_claim: string;    // The one belief this brand holds that the category disagrees with
   specific_numbers: string[];  // Stats / proof points
   identity_transformation: string; // "I'm going from ___ to ___"
+  /** Gap analysis: where the owner's narrative diverges from market reality */
+  gap_analysis: {
+    /** What the owner emphasises vs. what buyers actually search for / care about */
+    owner_emphasis_vs_market: string;
+    /** Language mismatches: "founder says X — customers say Y" */
+    language_gaps: string[];
+    /** Topics important to buyers that the owner's brief never mentions */
+    missing_from_brief: string[];
+    /** Things mentioned briefly that could be powerful differentiators if amplified */
+    hidden_strengths: string[];
+  };
   data_sources: {
     website_scraped: boolean;
     scrape_method: ScrapeMethod;
     manual_input: boolean;
     manual_paste: boolean;
+    /** Whether the owner provided a freeform business brief */
+    business_brief: boolean;
     overall_confidence: ConfidenceLevel;
   };
   confidence_summary: {

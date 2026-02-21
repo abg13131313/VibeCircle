@@ -345,6 +345,34 @@ export const authContentService = {
   }
 };
 
+// Website scraping data operations (authenticated)
+export const authWebsiteScrapingService = {
+  async create(data: Record<string, any>): Promise<any> {
+    const userId = await getAuthUserId();
+
+    // Verify user owns the strategy's brand before inserting
+    const { data: strategy } = await supabase
+      .from('strategies')
+      .select(`id, brands!inner (owner_id)`)
+      .eq('id', data.strategy_id)
+      .eq('brands.owner_id', userId)
+      .single();
+
+    if (!strategy) {
+      throw new Error('Strategy not found or unauthorized');
+    }
+
+    const { data: row, error } = await supabase
+      .from('website_scraping_data')
+      .insert(data)
+      .select()
+      .single();
+
+    if (error) throw error;
+    return row;
+  }
+};
+
 // Campaign phase operations (authenticated)
 export const authPhaseService = {
   async getAllByStrategy(strategyId: string): Promise<CampaignPhase[]> {
@@ -405,5 +433,6 @@ export const authDb = {
   brands: authBrandService,
   strategies: authStrategyService,
   content: authContentService,
-  phases: authPhaseService
+  phases: authPhaseService,
+  websiteScraping: authWebsiteScrapingService
 };

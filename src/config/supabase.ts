@@ -37,6 +37,9 @@ export type Strategy = {
   execution_layer?: any;
   daily_content_progress?: any;
   content_360_roadmap?: any;
+  // Sprint 0 fields
+  scraped_website_data?: any;
+  product_intelligence?: any;
   created_at: string;
   updated_at: string;
   completed_at?: string;
