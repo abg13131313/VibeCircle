@@ -1635,7 +1635,25 @@ Please try again or contact support if the issue persists.`);
                   value_propositions: scrapedData.extracted_info.value_propositions,
                   target_audience_hints: scrapedData.extracted_info.target_audience_hints,
                   company_mission: scrapedData.extracted_info.company_mission,
-                  unique_selling_points: scrapedData.extracted_info.unique_selling_points
+                  unique_selling_points: scrapedData.extracted_info.unique_selling_points,
+                  // Sprint 0: new scraper fields
+                  scrape_method: scrapedData.scrape_method,
+                  requires_manual_input: scrapedData.requires_manual_input,
+                  scrape_layers_attempted: scrapedData.scrape_layers_attempted || [],
+                  scored_fields: {
+                    product_name: scrapedData.product_name,
+                    tagline: scrapedData.tagline,
+                    headline: scrapedData.headline,
+                    key_features: scrapedData.key_features,
+                    pricing_model: scrapedData.pricing_model,
+                    target_customer_language: scrapedData.target_customer_language,
+                    value_propositions: scrapedData.value_propositions,
+                    social_proof: scrapedData.social_proof,
+                    brand_voice: scrapedData.brand_voice,
+                    social_media_handles: scrapedData.social_media_handles,
+                    blog_topics: scrapedData.blog_topics,
+                    ctas: scrapedData.ctas
+                  }
                 });
                 console.log('💾 Website scraping data saved to database');
               } catch (dbError) {
@@ -1697,10 +1715,17 @@ Please try again or contact support if the issue persists.`);
         await sleep(1000);
       }
 
-      // STEP 1.5: Store scraped data in SharedState so agents can access it
+      // STEP 1.5: Store scraped data in SharedState and persist to Supabase
       if (scrapedData) {
         state.scraped_website_data = scrapedData;
         setSharedState({ ...state });
+        if (currentStrategyId) {
+          try {
+            await authDb.strategies.update(currentStrategyId, { scraped_website_data: scrapedData });
+          } catch (e: any) {
+            console.warn('⚠️ Failed to persist scraped_website_data:', e.message);
+          }
+        }
       }
 
       // STEP 1.6: Run Product Intelligence agent (Phase 0)
@@ -1715,6 +1740,13 @@ Please try again or contact support if the issue persists.`);
           state.product_intelligence = intelligenceDossier;
           setSharedState({ ...state });
           console.log('✅ Product Intelligence dossier created');
+          if (currentStrategyId) {
+            try {
+              await authDb.strategies.update(currentStrategyId, { product_intelligence: intelligenceDossier });
+            } catch (e: any) {
+              console.warn('⚠️ Failed to persist product_intelligence:', e.message);
+            }
+          }
         } catch (e: any) {
           console.warn('⚠️ Product Intelligence agent failed (non-critical):', e.message);
           // Non-critical — continue without dossier

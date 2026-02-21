@@ -125,11 +125,12 @@ const InputForm: React.FC<Props> = ({ onSubmit, isLoading, initialData, viewMode
 
   const [errors, setErrors] = useState<Record<string, string>>({});
 
-  /** Stage 1 quick-launch: submit with just the 3 required fields + sensible defaults */
+  /** Stage 1 quick-launch: submit with the 5-field quick form + sensible defaults */
   const handleStage1Submit = () => {
     const stage1Errors: Record<string, string> = {};
     if (!formData.one_line_description.trim()) stage1Errors.one_line_description = 'Please describe what your product does';
     if (!formData.ideal_customer.trim()) stage1Errors.ideal_customer = 'Please describe your primary customer';
+    if (formData.geography.length === 0) stage1Errors.geography = 'Please select at least one market';
     setErrors(stage1Errors);
     if (Object.keys(stage1Errors).length > 0) return;
 
@@ -151,7 +152,7 @@ const InputForm: React.FC<Props> = ({ onSubmit, isLoading, initialData, viewMode
       target_market: {
         ideal_customer: formData.ideal_customer,
         pain_point: formData.pain_point || 'Not yet specified',
-        geography: formData.geography.length > 0 ? formData.geography : ['Global'],
+        geography: formData.geography,  // Required in Stage 1 — always set
         company_size: formData.company_size || undefined,
       },
       competitive: {
@@ -317,20 +318,20 @@ const InputForm: React.FC<Props> = ({ onSubmit, isLoading, initialData, viewMode
     { label: 'Budget', value: formData.monthly_budget ? `$${formData.monthly_budget}/mo` : 'Not specified' },
   ];
 
-  // ─── STAGE 1: Quick-start form (3 fields only) ─────────────────────────────
+  // ─── STAGE 1: Quick-start form ──────────────────────────────────────────────
   if (formStage === 'stage1') {
     return (
       <div className="max-w-2xl mx-auto bg-white rounded-3xl shadow-2xl overflow-hidden border border-slate-100">
         {/* Stage 1 header */}
         <div className="bg-slate-900 p-8 text-center">
           <div className="inline-flex items-center gap-2 bg-indigo-500/20 text-indigo-300 px-3 py-1 rounded-full text-xs font-bold mb-4">
-            60-second start
+            2-minute start
           </div>
           <h2 className="text-3xl font-black text-white uppercase tracking-tighter">
             Get Your Marketing Strategy
           </h2>
           <p className="text-slate-400 text-sm mt-2">
-            Answer 3 questions. We'll scrape your site, run 12 AI agents, and show you a complete 90-day strategy.
+            Answer 5 quick questions. We'll scrape your site, run 12 AI agents, and show you a complete 90-day strategy.
           </p>
         </div>
 
@@ -386,6 +387,50 @@ const InputForm: React.FC<Props> = ({ onSubmit, isLoading, initialData, viewMode
             {errors.ideal_customer && (
               <p className="text-xs text-rose-500 mt-1">{errors.ideal_customer}</p>
             )}
+          </div>
+
+          {/* Field 4: Target geography */}
+          <div>
+            <label className="block text-sm font-bold text-slate-700 mb-1">
+              Where do you operate / sell? <span className="text-rose-500">*</span>
+            </label>
+            <p className="text-xs text-slate-500 mb-2">
+              This tells AI agents which market to research competitors, trends, and channels in.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {GEOGRAPHY_OPTIONS.map(geo => (
+                <button
+                  key={geo}
+                  type="button"
+                  onClick={() => handleCheckbox('geography', geo)}
+                  className={`px-3 py-1.5 rounded-lg text-sm font-medium transition ${
+                    formData.geography.includes(geo)
+                      ? 'bg-indigo-600 text-white'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  {geo}
+                </button>
+              ))}
+            </div>
+            {errors.geography && (
+              <p className="text-xs text-rose-500 mt-1">{errors.geography}</p>
+            )}
+          </div>
+
+          {/* Field 5: Core pain point */}
+          <div>
+            <label className="block text-sm font-bold text-slate-700 mb-1">
+              What core problem do you solve for them?
+              <span className="text-slate-400 font-normal ml-2">(optional)</span>
+            </label>
+            <input
+              name="pain_point"
+              value={formData.pain_point}
+              onChange={handleChange}
+              className="w-full px-4 py-3 rounded-xl border-2 border-slate-100 focus:border-indigo-500 outline-none transition"
+              placeholder="e.g., Founders waste hours on content that gets no engagement"
+            />
           </div>
 
           {/* What happens next */}
