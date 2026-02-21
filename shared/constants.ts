@@ -33,6 +33,11 @@ export const AGENT_KEY_MAP: Record<string, string> = {
    * Produces a full CinematicBrief per image.
    */
   [AgentID.IMAGE_ART_DIRECTOR]: 'image_art_director',
+  /**
+   * Sprint 4: Psychological Architecture agent.
+   * Produces a PsychologicalProfile: JTBD, identity map, villain, fear, moment of truth.
+   */
+  [AgentID.PSYCHOLOGICAL_ARCHITECTURE]: 'psychological_architecture',
 };
 
 /** Reverse mapping: short key → AgentID */
@@ -166,6 +171,141 @@ export const BANNED_PHRASES: string[] = [
   'unpack',
   'double-click on',
   'circle back to',
+];
+
+// ============================================
+// SPRINT 4 — PLATFORM SPECIALIST CONSTANTS
+// ============================================
+
+/**
+ * The 6 mandatory hook formats for Twitter/X.
+ * Every generated tweet MUST use one of these formats — never a generic opener.
+ * Referenced in the Twitter specialist system instruction.
+ */
+export const TWITTER_HOOK_FORMATS: string[] = [
+  'CONTRARIAN TAKE: "[Widely accepted belief in this category]. Here\'s why that\'s exactly wrong for [specific audience]."',
+  'SPECIFIC FACT: "[Precise number or stat that surprises or reframes the conversation]. Most people never see this."',
+  'BEFORE / AFTER: "Before [product/solution]: [vivid specific before state in under 10 words]. After: [vivid after state in under 10 words]."',
+  'CURIOSITY GAP: "[Statement that is clearly incomplete — the missing piece is the payoff of the tweet]."',
+  'NAME THE ENEMY: "[The specific villain / bad practice / broken system in this industry]. Everyone pretends it\'s fine."',
+  'IDENTITY CHALLENGE: "If you still [specific outdated behaviour], you\'re not [the identity they want] yet."',
+];
+
+/**
+ * Banned opening words/phrases for Twitter/X.
+ * These openers signal lazy, generic content and are algorithmically suppressed.
+ */
+export const TWITTER_BANNED_OPENINGS: string[] = [
+  'Thread:',
+  'A thread:',
+  '🧵 Thread',
+  'Let me tell you',
+  'So I was thinking',
+  'Hot take:',
+  'Unpopular opinion:',
+  'Just dropping this here',
+  'Quick reminder:',
+  'Gentle reminder:',
+  'Friendly reminder:',
+  'Good morning',
+  'Story time:',
+  'Real talk:',
+  'Important:',
+  'PSA:',
+  'Hey everyone',
+  'I wanted to share',
+  'Just wanted to',
+];
+
+/**
+ * The 5 mandatory LinkedIn hook formats.
+ * LinkedIn rewards personal narrative and specific numbers.
+ * Generic openers ("I am excited to announce...") are penalised by the algorithm.
+ */
+export const LINKEDIN_HOOK_FORMATS: string[] = [
+  'VULNERABILITY OPENER: "I [specific failure, mistake, or wrong assumption]. Here\'s what it cost me — and what I learned."',
+  'SPECIFIC NUMBER OPENER: "[Exact number] [time period] ago, [specific action I took]. Here\'s what happened since."',
+  'CONTRARIAN OBSERVATION: "Most [job title / industry] do [common behaviour]. I stopped [specific time ago]. Here\'s why — and what changed."',
+  'THE CONFESSION: "I used to believe [specific wrong belief every professional in this industry holds]. I was wrong. This is what changed my mind."',
+  'THE SPECIFIC MOMENT: "It was [specific situation / date / context] when I realised [specific, non-obvious insight]."',
+];
+
+/**
+ * Platform-specific banned phrases for LinkedIn.
+ * On top of the global BANNED_PHRASES list.
+ */
+export const LINKEDIN_BANNED_PHRASES: string[] = [
+  'I am excited to announce',
+  'I am thrilled to share',
+  'I am proud to share',
+  'Delighted to share',
+  'Honored to be',
+  'I am humbled',
+  'Grateful for this opportunity',
+  'Blessed to',
+  'Excited for this journey',
+  'Looking forward to this exciting',
+  'The future is bright',
+  'Big news',
+  'Check out my latest',
+  'Follow me for more',
+  'Like and share',
+  'Repost if you agree',
+  'Drop a comment below',
+  'What do you think?',
+  'Thoughts?',
+];
+
+/**
+ * Banned blog opening phrases — signals low-effort, template-written content
+ * to both readers and search engines.
+ */
+export const BLOG_BANNED_OPENINGS: string[] = [
+  'In today\'s digital age',
+  'In the ever-changing landscape',
+  'In today\'s fast-paced world',
+  'Are you looking for',
+  'Do you want to',
+  'Have you ever wondered',
+  'In this article, we will',
+  'In this blog post',
+  'In this comprehensive guide',
+  'Welcome to our guide',
+  'We all know that',
+  'It\'s no secret that',
+  'The world is changing',
+  'Now more than ever',
+  'Without further ado',
+  'Let\'s get started',
+  'So, you want to',
+  'If you\'re reading this',
+  'You\'ve come to the right place',
+];
+
+/**
+ * Banned Instagram caption openers.
+ * These patterns trigger low engagement because the algorithm and readers
+ * recognise them as template-written content.
+ */
+export const INSTAGRAM_BANNED_OPENINGS: string[] = [
+  'Did you know',
+  'Fun fact:',
+  'We are so excited',
+  'We\'re excited to',
+  'Check this out!',
+  'Swipe to see',
+  'Drop a 🔥 if',
+  'Comment below!',
+  'Tag a friend who',
+  'Double tap if',
+  'Just wanted to share',
+  'Sharing some',
+  'Repost if you agree',
+  'New post alert',
+  'ICYMI',
+  'Happy [day of week]!',
+  'Good morning!',
+  'Wishing you a',
 ];
 
 // ============================================
