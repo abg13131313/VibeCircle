@@ -52,6 +52,7 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
   const [loadedContent, setLoadedContent] = useState<any>({});
   const [isLoadingContent, setIsLoadingContent] = useState(false);
   const [refreshTrigger, setRefreshTrigger] = useState(0); // Add refresh trigger
+  const [briefExpanded, setBriefExpanded] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [publishingEvents, setPublishingEvents] = useState<Set<string>>(new Set());
   
@@ -1767,6 +1768,80 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
                           )}
                         </div>
                       )}
+
+                      {/* Sprint 3: Image Art Director's CinematicBrief panel */}
+                      {(() => {
+                        const brief = cinematicBriefs?.[selectedEvent.id] ?? cinematicBriefs?.[selectedEvent.content?.post_id];
+                        if (!brief) return null;
+                        return (
+                          <div style={{ border: '2px solid #6366F1', borderRadius: '16px', overflow: 'hidden', marginTop: '24px' }}>
+                            <button
+                              onClick={() => setBriefExpanded(prev => !prev)}
+                              style={{ width: '100%', display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '14px 20px', background: 'linear-gradient(135deg, #6366F1, #8B5CF6)', border: 'none', cursor: 'pointer', color: 'white' }}
+                            >
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                                <span style={{ fontSize: '18px' }}>🎬</span>
+                                <span style={{ fontWeight: 700, fontSize: '15px' }}>Image Art Director's Brief</span>
+                                <span style={{ background: 'rgba(255,255,255,0.2)', padding: '2px 10px', borderRadius: '12px', fontSize: '11px', fontWeight: 600 }}>
+                                  {brief.mood_word}
+                                </span>
+                              </div>
+                              <span style={{ fontSize: '18px', transition: 'transform 0.2s', transform: briefExpanded ? 'rotate(180deg)' : 'rotate(0deg)' }}>▾</span>
+                            </button>
+                            {briefExpanded && (
+                              <div style={{ padding: '20px', background: '#FAFAFA', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                                {/* Mood & Story */}
+                                <div style={{ background: 'white', border: '1px solid #E5E7EB', borderRadius: '12px', padding: '16px' }}>
+                                  <div style={{ fontSize: '12px', fontWeight: 700, color: '#6366F1', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '8px' }}>Mood & Story</div>
+                                  <div style={{ fontSize: '14px', fontWeight: 600, color: '#1F2937', marginBottom: '4px' }}>{brief.mood_sentence}</div>
+                                  <div style={{ fontSize: '13px', color: '#6B7280', fontStyle: 'italic' }}>{brief.story_the_image_tells}</div>
+                                </div>
+                                {/* Technical */}
+                                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                                  <div style={{ background: 'white', border: '1px solid #E5E7EB', borderRadius: '12px', padding: '16px' }}>
+                                    <div style={{ fontSize: '11px', fontWeight: 700, color: '#6366F1', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '6px' }}>Composition</div>
+                                    <div style={{ fontSize: '13px', color: '#1F2937' }}>{brief.composition_rule}</div>
+                                  </div>
+                                  <div style={{ background: 'white', border: '1px solid #E5E7EB', borderRadius: '12px', padding: '16px' }}>
+                                    <div style={{ fontSize: '11px', fontWeight: 700, color: '#6366F1', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '6px' }}>Lighting</div>
+                                    <div style={{ fontSize: '13px', color: '#1F2937' }}>{brief.lighting_setup}</div>
+                                  </div>
+                                  <div style={{ background: 'white', border: '1px solid #E5E7EB', borderRadius: '12px', padding: '16px' }}>
+                                    <div style={{ fontSize: '11px', fontWeight: 700, color: '#6366F1', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '6px' }}>Reference</div>
+                                    <div style={{ fontSize: '13px', color: '#1F2937' }}>{brief.photographer_reference}</div>
+                                  </div>
+                                  <div style={{ background: 'white', border: '1px solid #E5E7EB', borderRadius: '12px', padding: '16px' }}>
+                                    <div style={{ fontSize: '11px', fontWeight: 700, color: '#6366F1', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '6px' }}>Platform</div>
+                                    <div style={{ fontSize: '13px', color: '#1F2937' }}>{brief.platform_spec?.platform?.replace(/_/g, ' ')} · {brief.platform_spec?.dimensions}</div>
+                                  </div>
+                                </div>
+                                {/* Colour palette */}
+                                <div style={{ background: 'white', border: '1px solid #E5E7EB', borderRadius: '12px', padding: '16px' }}>
+                                  <div style={{ fontSize: '11px', fontWeight: 700, color: '#6366F1', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '10px' }}>Colour Palette</div>
+                                  <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                                    {(['primary','secondary','accent','background'] as const).map(role => (
+                                      brief.color_palette?.[role] ? (
+                                        <div key={role} style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                          <div style={{ width: '28px', height: '28px', borderRadius: '6px', backgroundColor: brief.color_palette[role], border: '1px solid rgba(0,0,0,0.1)', flexShrink: 0 }} />
+                                          <div>
+                                            <div style={{ fontSize: '11px', fontWeight: 600, color: '#374151', textTransform: 'capitalize' }}>{role}</div>
+                                            <div style={{ fontSize: '11px', color: '#6B7280', fontFamily: 'monospace' }}>{brief.color_palette[role]}</div>
+                                          </div>
+                                        </div>
+                                      ) : null
+                                    ))}
+                                  </div>
+                                </div>
+                                {/* Generation prompt */}
+                                <div style={{ background: '#1E1B4B', borderRadius: '12px', padding: '16px' }}>
+                                  <div style={{ fontSize: '11px', fontWeight: 700, color: '#A5B4FC', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '8px' }}>Generation Prompt (copy to any AI image tool)</div>
+                                  <div style={{ fontSize: '12px', color: '#E0E7FF', lineHeight: 1.7, fontFamily: 'monospace', whiteSpace: 'pre-wrap' }}>{brief.image_generation_prompt}</div>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </div>
                   )}
 

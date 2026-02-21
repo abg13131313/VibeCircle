@@ -592,15 +592,22 @@ function AppContent({ initialView }: AppContentProps) {
       // This runs in the background — if it fails, the workflow continues without briefs
       try {
         console.log('🎬 Sprint 3: Generating cinematic image briefs (Image Art Director)...');
-        const allPosts = stateRef.current.daily_content_progress?.completed_days?.flatMap((day: any) =>
-          Array.isArray(day?.posts) ? day.posts : Object.values(day?.posts ?? {})
-        ) ?? [];
+        // completed_days is a flat array — each item IS one post (SINGLE_DAY_CONTENT output).
+        // Inject post_id matching the calendar eventId format so MasterContentCalendar can
+        // look up briefs via cinematicBriefs?.[eventId] where eventId = 'instagram_day_N'.
+        const allPosts = (stateRef.current.daily_content_progress?.completed_days ?? []).map(
+          (day: any) => ({ ...day, post_id: `instagram_day_${day.day_number}` })
+        );
         if (allPosts.length > 0) {
           const briefs = await generateCinematicBriefs(allPosts, stateRef.current);
-          // Key briefs by post_id for O(1) lookup in MasterContentCalendar
+          // Key by post_id from the brief. Also key by positional post_id as fallback
+          // in case the model didn't faithfully copy the post_id field.
           const briefsMap: Record<string, any> = {};
-          for (const brief of briefs) {
+          for (let i = 0; i < briefs.length; i++) {
+            const brief = briefs[i];
             if (brief?.post_id) briefsMap[brief.post_id] = brief;
+            const positionalKey = allPosts[i]?.post_id;
+            if (positionalKey && !briefsMap[positionalKey]) briefsMap[positionalKey] = brief;
           }
           const stateWithBriefs = {
             ...stateRef.current,
