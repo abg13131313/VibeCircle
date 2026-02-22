@@ -127,7 +127,7 @@ export const ContentViewer: React.FC<ContentViewerProps> = ({ content, onClose, 
                 ['Body Language', b.subject_detail.body_language],
                 ['Environment', b.subject_detail.environment],
                 b.subject_detail.wardrobe ? ['Wardrobe', b.subject_detail.wardrobe] : null,
-              ].filter(Boolean).map(([key, val]) => (
+              ].filter((x): x is [string, string] => x !== null).map(([key, val]) => (
                 <div key={String(key)}>
                   <span style={{ fontSize: '10px', fontWeight: 700, color: '#9CA3AF', textTransform: 'uppercase' }}>{key}: </span>
                   <span style={{ fontSize: '12px', color: '#374151' }}>{String(val)}</span>

@@ -50,6 +50,8 @@ const AGENT_LABELS: Record<string, { name: string; icon: string; description: st
   audience: { name: 'Audience Discovery', icon: 'fa-users', description: 'Target segments, behaviors, motivations, and pain points', color: '#EC4899', bgColor: '#FDF2F8' },
   channel: { name: 'Channel Intelligence', icon: 'fa-bullhorn', description: 'Marketing channel recommendations and ROI potential', color: '#F59E0B', bgColor: '#FFFBEB' },
   trend: { name: 'Trend Detection', icon: 'fa-fire', description: 'Emerging trends, viral content patterns, and opportunities', color: '#EF4444', bgColor: '#FEF2F2' },
+  voc: { name: 'Voice of Customer', icon: 'fa-microphone', description: 'Real customer language, reviews, objections, and buying triggers', color: '#06B6D4', bgColor: '#ECFEFF' },
+  psych_architecture: { name: 'Psychological Architecture', icon: 'fa-brain', description: 'Jobs-To-Be-Done, Four Forces of Progress, and identity transformation map', color: '#A855F7', bgColor: '#FAF5FF' },
   // Phase 2
   positioning: { name: 'Brand Positioning', icon: 'fa-crosshairs', description: 'Unique market position and differentiation strategy', color: '#6366F1', bgColor: '#EEF2FF' },
   messaging: { name: 'Messaging Architecture', icon: 'fa-comment-dots', description: 'Core messages, taglines, and value propositions', color: '#14B8A6', bgColor: '#F0FDFA' },

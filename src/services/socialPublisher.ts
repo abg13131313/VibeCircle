@@ -6,7 +6,7 @@
 import { supabase } from '../config/supabase';
 import { socialAuthService, SocialPlatform, SocialAccount } from './socialAuth';
 import { errorLogger } from './errorLogger';
-import type { GeneratedContent } from '../types';
+type GeneratedContent = { content: string; [key: string]: unknown };
 
 export interface PublishRequest {
   contentId: string;

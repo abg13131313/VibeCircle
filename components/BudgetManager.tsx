@@ -166,7 +166,7 @@ const BudgetManager: React.FC<BudgetManagerProps> = ({ strategyId, brandName, on
                   <Cell key={index} fill={CHANNEL_COLORS[entry.name] || '#6B7280'} />
                 ))}
               </Pie>
-              <Tooltip formatter={(value: number) => formatCurrency(value)} contentStyle={{ borderRadius: '8px', fontSize: '13px' }} />
+              <Tooltip formatter={(value: number | undefined) => value != null ? formatCurrency(value) : ''} contentStyle={{ borderRadius: '8px', fontSize: '13px' }} />
             </PieChart>
           </ResponsiveContainer>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', justifyContent: 'center' }}>

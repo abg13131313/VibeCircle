@@ -40,6 +40,10 @@ export type Strategy = {
   // Sprint 0 fields
   scraped_website_data?: any;
   product_intelligence?: any;
+  // Sprint 4 fields
+  checkpoint_feedback?: any;   // CheckpointFeedbackCollection — starred posts, style reference, etc.
+  psychological_profile?: any; // PsychologicalProfile — promoted from phase_1_outputs.psych_architecture
+  feedback_memory?: any;       // FeedbackMemory — accumulated across weeks (Sprint 5)
   created_at: string;
   updated_at: string;
   completed_at?: string;
