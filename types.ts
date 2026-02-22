@@ -1029,6 +1029,7 @@ export interface VisualDirectionConcept {
  */
 export interface StyleReference {
   starred_post_count: number;
+  current_style_guide?: string;       // Synthesised style guide prose from AI analysis
   common_voice_patterns: string[];    // Extracted patterns from starred posts
   hook_style: string;                 // Dominant hook format from starred posts
   tone_descriptors: string[];         // Words describing the voice of starred posts

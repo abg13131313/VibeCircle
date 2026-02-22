@@ -205,7 +205,7 @@ const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({ strategyId, bra
                   <Cell key={index} fill={entry.color} />
                 ))}
               </Pie>
-              <Tooltip formatter={(value: number) => `${value}%`} contentStyle={{ borderRadius: '8px', fontSize: '13px' }} />
+              <Tooltip formatter={(value: number | undefined) => value != null ? `${value}%` : ''} contentStyle={{ borderRadius: '8px', fontSize: '13px' }} />
             </PieChart>
           </ResponsiveContainer>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', justifyContent: 'center' }}>
