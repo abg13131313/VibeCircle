@@ -72,7 +72,8 @@ export const getSingleDayContentPrompt = (
   dayNumber: number,
   previousDays: any[],
   selectedTone: any,
-  strategyContext: any
+  strategyContext: any,
+  styleReference?: import('../types').StyleReference | null
 ) => {
   // Extract comprehensive strategy details from final plan (which consolidates Phase 1, 2, 3)
   const positioning = strategyContext?.positioning || strategyContext?.strategic_marketing_plan?.positioning;
@@ -112,6 +113,26 @@ CAMPAIGN ROADMAP (Phase 2):
 - Week 1 Theme: ${campaignPlan?.week_1?.theme || campaignPlan?.phases?.[0]?.theme || 'Introduction & Awareness'}
 - Week 1 Objectives: ${JSON.stringify(campaignPlan?.week_1?.objectives || campaignPlan?.phases?.[0]?.goals || [])}
 
+${styleReference && styleReference.starred_post_count > 0 ? `
+STYLE REFERENCE — VOICE PATTERNS FROM STARRED POSTS (mandatory):
+=================================================================
+The user starred ${styleReference.starred_post_count} posts. Replicate these patterns exactly.
+
+STYLE GUIDE: ${styleReference.current_style_guide || 'Not yet generated'}
+
+VOICE PATTERNS TO REPLICATE:
+${(styleReference.common_voice_patterns ?? []).map((p: string, i: number) => `  ${i + 1}. ${p}`).join('\n') || '  Not yet extracted'}
+
+DOMINANT HOOK STYLE: ${styleReference.hook_style}
+
+TONE: ${(styleReference.tone_descriptors ?? []).map((t: string) => t).join(' | ') || 'Default brand tone'}
+
+${(styleReference.avoid_patterns ?? []).length > 0 ? `AVOID THESE PATTERNS (from flagged posts):
+${styleReference.avoid_patterns.map((p: string, i: number) => `  🚫 ${i + 1}. ${p}`).join('\n')}` : ''}
+
+${styleReference.raw_feedback ? `USER'S NOTES: "${styleReference.raw_feedback}"` : ''}
+=================================================================
+` : ''}
 PREVIOUS DAYS' CONTENT:
 ${previousDays.length > 0 ? JSON.stringify(previousDays, null, 2) : 'This is Day 1, no previous days yet.'}
 
@@ -1995,11 +2016,13 @@ content_triggers (array of 6-8 strings).`,
   if (agentId === 'SINGLE_DAY_CONTENT') {
     const dayNumber = state.day_number || 1;
     const previousDays = state.previous_days || [];
+    const styleReference = state.checkpoint_feedback?.style_reference ?? null;
     const { systemInstruction, prompt } = getSingleDayContentPrompt(
       dayNumber,
       previousDays,
       state.selected_tone,
-      state.final_plan
+      state.final_plan,
+      styleReference
     );
     console.log('📝 Agent prompt length:', prompt.length);
     
