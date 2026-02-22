@@ -28,7 +28,7 @@ export interface SocialAccount {
   scope: string[];
   profile_data: any;
   is_active: boolean;
-  created_at?: string;
+  connected_at?: string;
 }
 
 export interface OAuthTokenResponse {

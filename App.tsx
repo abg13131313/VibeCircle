@@ -1279,7 +1279,7 @@ Please try again or contact support if the issue persists.`);
       authDb.strategies.update(currentStrategyId, {
         checkpoint_feedback: updatedFeedback,
         feedback_memory: updatedMemory,
-      } as any).catch(console.warn);
+      }).catch(console.warn);
     }
     setActiveSubCheckpoint(null);
   }, [currentStrategyId]);
@@ -1357,7 +1357,7 @@ Please try again or contact support if the issue persists.`);
       authDb.strategies.update(currentStrategyId, {
         checkpoint_feedback: updatedFeedback,
         feedback_memory: cp4Memory,
-      } as any).catch(console.warn);
+      }).catch(console.warn);
     }
     setActiveSubCheckpoint(null);
     console.log('[CP4] Proceeding to 360° roadmap...');
@@ -2059,9 +2059,14 @@ Please try again or contact support if the issue persists.`);
           updateAgent(id, { status: 'completed', output: res });
           // Save partial results to DB as each agent completes
           if (strategyIdRef && Object.keys(state.phase_1_outputs).length > 0) {
-            await authDb.strategies.update(strategyIdRef, {
-              phase_1_outputs: { ...state.phase_1_outputs }
-            });
+            const phase1Update: Partial<import('./src/config/supabase').Strategy> = {
+              phase_1_outputs: { ...state.phase_1_outputs },
+            };
+            // Sprint 4: Also persist psychological_profile as a top-level column for direct DB access
+            if (state.psychological_profile) {
+              phase1Update.psychological_profile = state.psychological_profile;
+            }
+            await authDb.strategies.update(strategyIdRef, phase1Update);
           }
         } catch (e: any) {
           console.error(`Agent ${id} failed:`, e.message);
@@ -2589,7 +2594,7 @@ Please try again or contact support if the issue persists.`);
                       ...(stateRef.current.checkpoint_feedback ?? {}),
                       checkpoint_5: feedback,
                     };
-                    authDb.strategies.update(currentStrategyId, { checkpoint_feedback: updatedFeedback } as any).catch(console.warn);
+                    authDb.strategies.update(currentStrategyId, { checkpoint_feedback: updatedFeedback }).catch(console.warn);
                   }
                   setActiveSubCheckpoint(null);
                 }}

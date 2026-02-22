@@ -254,7 +254,7 @@ export const SocialAccountsManager: React.FC<SocialAccountsManagerProps> = ({ br
                       fontSize: '12px',
                       color: '#666'
                     }}>
-                      <div>Connected: {account.created_at ? new Date(account.created_at).toLocaleDateString() : 'Unknown'}</div>
+                      <div>Connected: {account.connected_at ? new Date(account.connected_at).toLocaleDateString() : 'Unknown'}</div>
                       {account.profile_data.follower_count && (
                         <div>Followers: {account.profile_data.follower_count?.toLocaleString()}</div>
                       )}
