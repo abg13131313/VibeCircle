@@ -1149,25 +1149,34 @@ export interface CinematicBrief {
  * Injected into all platform-specialist content generators.
  */
 export interface PsychologicalProfile {
+  /** Jobs to Be Done framework — scalar strings, not arrays */
   jobs_to_be_done: {
-    functional: string[];   // Practical tasks the product helps complete
-    emotional: string[];    // Feelings the customer wants to achieve or avoid
-    social: string[];       // How using the product changes their status in others' eyes
+    functional_job: string;       // "I need to [do the task]" — the practical outcome
+    emotional_job: string;        // "I want to feel [emotion]" — the internal state
+    social_job: string;           // "I want to be seen as [identity]" — the social signal
   };
+  /** Identity transformation — who they go from/to */
   identity_transformation_map: {
-    from_identity: string;        // Who they are before the product (specific, visceral)
-    to_identity: string;          // Who they become after (specific, aspirational)
-    identity_markers: string[];   // Behaviours, words, and beliefs of the "after" identity
+    from_identity: string;        // Who they are before the product (the identity they're escaping)
+    to_identity: string;          // Who they become after (the identity they aspire to)
+    transformation_moment: string; // The exact moment they realise the change has happened
+    identity_statement: string;   // "I went from ___ to ___" — one quotable sentence
   };
-  the_villain: string;            // The specific systemic force or bad idea the product fights
-  the_fear: string;               // The specific fear that prevents people from switching or trying
-  moment_of_truth: string;        // The exact moment a user first realises the product has changed them
-  decision_drivers: {
-    primary_driver: string;       // The #1 psychological reason they buy
-    secondary_drivers: string[];  // Supporting psychological reasons
-    blockers: string[];           // Psychological forces stopping them from buying
+  /** Forces at play in the buying decision */
+  the_villain: string;            // The enemy — the force, person, or system holding them back
+  the_fear: string;               // The specific fear if they don't act (vivid, not generic)
+  the_moment_of_truth: string;    // The trigger event that makes them finally buy
+  /** Four Forces of Progress (JTBD theory) */
+  push_forces: string[];          // Pain pushing them away from the status quo
+  pull_forces: string[];          // Attraction pulling them toward this product
+  anxiety_forces: string[];       // Doubts preventing purchase (what they worry will go wrong)
+  habit_forces: string[];         // Status-quo habits pulling them back from change
+  /** Platform content implications */
+  content_frames: {
+    for_awareness: string;        // Frame to open with in top-of-funnel content
+    for_consideration: string;    // Frame for mid-funnel — why this product, not others
+    for_decision: string;         // Frame for bottom-of-funnel — eliminate last objection
   };
-  content_triggers: string[];     // Specific phrases or scenarios that resonate emotionally with this audience
 }
 
 /**

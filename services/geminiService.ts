@@ -72,7 +72,8 @@ export const getSingleDayContentPrompt = (
   dayNumber: number,
   previousDays: any[],
   selectedTone: any,
-  strategyContext: any
+  strategyContext: any,
+  styleReference?: import('../types').StyleReference | null
 ) => {
   // Extract comprehensive strategy details from final plan (which consolidates Phase 1, 2, 3)
   const positioning = strategyContext?.positioning || strategyContext?.strategic_marketing_plan?.positioning;
@@ -112,6 +113,26 @@ CAMPAIGN ROADMAP (Phase 2):
 - Week 1 Theme: ${campaignPlan?.week_1?.theme || campaignPlan?.phases?.[0]?.theme || 'Introduction & Awareness'}
 - Week 1 Objectives: ${JSON.stringify(campaignPlan?.week_1?.objectives || campaignPlan?.phases?.[0]?.goals || [])}
 
+${styleReference && styleReference.starred_post_count > 0 ? `
+STYLE REFERENCE — VOICE PATTERNS FROM STARRED POSTS (mandatory):
+=================================================================
+The user starred ${styleReference.starred_post_count} posts. Replicate these patterns exactly.
+
+STYLE GUIDE: ${styleReference.current_style_guide || 'Not yet generated'}
+
+VOICE PATTERNS TO REPLICATE:
+${(styleReference.common_voice_patterns ?? []).map((p: string, i: number) => `  ${i + 1}. ${p}`).join('\n') || '  Not yet extracted'}
+
+DOMINANT HOOK STYLE: ${styleReference.hook_style}
+
+TONE: ${(styleReference.tone_descriptors ?? []).map((t: string) => t).join(' | ') || 'Default brand tone'}
+
+${(styleReference.avoid_patterns ?? []).length > 0 ? `AVOID THESE PATTERNS (from flagged posts):
+${styleReference.avoid_patterns.map((p: string, i: number) => `  🚫 ${i + 1}. ${p}`).join('\n')}` : ''}
+
+${styleReference.raw_feedback ? `USER'S NOTES: "${styleReference.raw_feedback}"` : ''}
+=================================================================
+` : ''}
 PREVIOUS DAYS' CONTENT:
 ${previousDays.length > 0 ? JSON.stringify(previousDays, null, 2) : 'This is Day 1, no previous days yet.'}
 
@@ -307,6 +328,61 @@ async function withRetry<T>(fn: () => Promise<T>, maxRetries = 5): Promise<T> {
     }
   }
   throw lastError;
+}
+
+/**
+ * Sprint 4: Render the PsychologicalProfile as a formatted prompt block.
+ * Injected into every Phase 2-3 agent prompt so all content is grounded in
+ * the Four Forces buyer psychology (push, pull, anxiety, habit), JTBD, and
+ * identity transformation framework.
+ * Returns empty string if no profile has been generated yet.
+ */
+export function buildPsychProfile(state: SharedState): string {
+  // Check direct field first, fall back to phase_1_outputs key for backward compat
+  const psych = state.psychological_profile ?? (state.phase_1_outputs as any)?.psych_architecture ?? (state.phase_1_outputs as any)?.psychological_architecture;
+  if (!psych) return '';
+
+  return `
+════════════════════════════════════════════════════════════════
+PSYCHOLOGICAL ARCHITECTURE — MANDATORY BUYER PSYCHOLOGY CONTEXT
+════════════════════════════════════════════════════════════════
+Apply this psychology to every piece of content. Do not describe these forces —
+USE them. Each post should activate one push force, one pull force, or eliminate
+one anxiety force. Readers should feel understood before they feel sold to.
+
+JOBS TO BE DONE:
+  Functional: "${psych.jobs_to_be_done?.functional_job ?? ''}"
+  Emotional:  "${psych.jobs_to_be_done?.emotional_job ?? ''}"
+  Social:     "${psych.jobs_to_be_done?.social_job ?? ''}"
+
+IDENTITY TRANSFORMATION:
+  FROM: "${psych.identity_transformation_map?.from_identity ?? ''}"
+  TO:   "${psych.identity_transformation_map?.to_identity ?? ''}"
+  MOMENT: "${psych.identity_transformation_map?.transformation_moment ?? ''}"
+  STATEMENT: "${psych.identity_transformation_map?.identity_statement ?? ''}"
+
+THE VILLAIN: "${psych.the_villain ?? ''}"
+THE FEAR: "${psych.the_fear ?? ''}"
+THE MOMENT OF TRUTH: "${psych.the_moment_of_truth ?? psych.moment_of_truth ?? ''}"
+
+PUSH FORCES (what makes them leave the status quo):
+${(psych.push_forces ?? []).map((f: string, i: number) => `  ${i + 1}. ${f}`).join('\n') || '  Not yet determined'}
+
+PULL FORCES (what draws them to this product):
+${(psych.pull_forces ?? []).map((f: string, i: number) => `  ${i + 1}. ${f}`).join('\n') || '  Not yet determined'}
+
+ANXIETY FORCES (doubts to eliminate):
+${(psych.anxiety_forces ?? []).map((f: string, i: number) => `  ${i + 1}. ${f}`).join('\n') || '  Not yet determined'}
+
+HABIT FORCES (status-quo competition):
+${(psych.habit_forces ?? []).map((f: string, i: number) => `  ${i + 1}. ${f}`).join('\n') || '  Not yet determined'}
+
+CONTENT FRAMES:
+  Awareness:     "${psych.content_frames?.for_awareness ?? ''}"
+  Consideration: "${psych.content_frames?.for_consideration ?? ''}"
+  Decision:      "${psych.content_frames?.for_decision ?? ''}"
+════════════════════════════════════════════════════════════════
+`;
 }
 
 /**
@@ -1650,7 +1726,7 @@ Return ONLY valid JSON matching the system instruction schema.`,
 
     [AgentID.POSITIONING]: `Build a specific, defensible market position for this product.
 ${buildSpecificityPack(state)}
-
+${buildPsychProfile(state)}
 PRODUCT INTELLIGENCE (Phase 0 dossier):
 ${JSON.stringify(state.product_intelligence, null, 2)}
 
@@ -1673,7 +1749,7 @@ Return ONLY valid JSON matching the system instruction schema.`,
 
     [AgentID.MESSAGING]: `Build the message hierarchy for this brand.
 ${buildSpecificityPack(state)}
-
+${buildPsychProfile(state)}
 POSITIONING (just completed — your messages must ladder up to this):
 ${JSON.stringify(state.phase_2_outputs?.positioning, null, 2)}
 
@@ -1699,7 +1775,7 @@ Return ONLY valid JSON matching the system instruction schema.`,
 
     [AgentID.NARRATIVE]: `Develop the 4 story formats for this brand.
 ${buildSpecificityPack(state)}
-
+${buildPsychProfile(state)}
 POSITIONING (the strategic foundation all stories must serve):
 ${JSON.stringify(state.phase_2_outputs?.positioning, null, 2)}
 
@@ -1726,7 +1802,7 @@ Return ONLY valid JSON matching the system instruction schema.`,
 
     [AgentID.CAMPAIGN]: `Build the 90-day campaign with a Big Idea at its center.
 ${buildSpecificityPack(state)}
-
+${buildPsychProfile(state)}
 POSITIONING:
 ${JSON.stringify(state.phase_2_outputs?.positioning, null, 2)}
 
@@ -1753,7 +1829,7 @@ Return ONLY valid JSON matching the system instruction schema.`,
 
     [AgentID.CONTENT]: `Design the content system that executes this 90-day campaign at scale.
 ${buildSpecificityPack(state)}
-
+${buildPsychProfile(state)}
 CAMPAIGN STRATEGY (the Big Idea and weekly themes your content must serve):
 ${JSON.stringify(state.phase_2_outputs?.campaign, null, 2)}
 
@@ -1780,7 +1856,7 @@ Return ONLY valid JSON matching the system instruction schema.`,
 
     [AgentID.COMMUNITY]: `Map the communities and design the entry protocol for this brand.
 ${buildSpecificityPack(state)}
-
+${buildPsychProfile(state)}
 POSITIONING (what this brand stands for — must align with community entry strategy):
 ${JSON.stringify(state.phase_2_outputs?.positioning, null, 2)}
 
@@ -1801,7 +1877,7 @@ Return ONLY valid JSON matching the system instruction schema.`,
 
     [AgentID.PERFORMANCE]: `Build the performance framework for this 90-day strategy.
 ${buildSpecificityPack(state)}
-
+${buildPsychProfile(state)}
 CAMPAIGN STRATEGY (the objectives this framework must measure):
 ${JSON.stringify(state.phase_2_outputs?.campaign, null, 2)}
 
@@ -1940,11 +2016,13 @@ content_triggers (array of 6-8 strings).`,
   if (agentId === 'SINGLE_DAY_CONTENT') {
     const dayNumber = state.day_number || 1;
     const previousDays = state.previous_days || [];
+    const styleReference = state.checkpoint_feedback?.style_reference ?? null;
     const { systemInstruction, prompt } = getSingleDayContentPrompt(
       dayNumber,
       previousDays,
       state.selected_tone,
-      state.final_plan
+      state.final_plan,
+      styleReference
     );
     console.log('📝 Agent prompt length:', prompt.length);
     
@@ -3186,81 +3264,86 @@ export async function runPsychologicalArchitecture(
   const ai = new GoogleGenAI({ apiKey: getApiKey() });
   const model = DEFAULT_GEMINI_MODEL;
 
-  const systemInstruction = `You are a Psychological Architecture strategist trained in Clayton Christensen's Jobs-to-Be-Done theory, Robert Cialdini's influence psychology, and Jonathan Haidt's moral psychology.
+  const systemInstruction = `You are a Psychological Architecture strategist trained in Clayton Christensen's Jobs-to-Be-Done theory, the Four Forces of Progress framework, and identity transformation marketing.
 
 Your job: Map the deep psychological forces that drive — and block — the customer's decision to adopt this product.
 
 Surface-level marketing talks about features and benefits. Psychological Architecture goes deeper: it maps the invisible forces that explain why someone REALLY buys (or doesn't). These forces power every piece of platform content — a tweet's contrarian hook, a LinkedIn vulnerability opener, a blog's feared outcome.
 
-THE 5 PSYCHOLOGICAL FORCES TO MAP:
+FRAMEWORK 1 — JOBS TO BE DONE (Clayton Christensen):
+Customers don't buy products — they hire them to get a job done. Map 3 scalar jobs:
+• functional_job: The practical task. One sentence: "I need to [do X]."
+• emotional_job: The feeling they want to achieve or eliminate. One sentence: "I want to feel [emotion]."
+• social_job: How using this product changes how others see them. One sentence: "I want to be seen as [identity]."
 
-1. JOBS TO BE DONE (Clayton Christensen):
-   Customers don't buy products — they hire them to get a job done. Map 3 layers:
-   • Functional JTBD: The practical task. "Help me [do X] faster / better / cheaper."
-   • Emotional JTBD: The feeling they want to achieve or eliminate. "Make me feel [calm / in control / respected / competent]."
-   • Social JTBD: How using this product changes how others see them. "Make me look [progressive / smart / successful] to [my peers / boss / clients]."
+FRAMEWORK 2 — IDENTITY TRANSFORMATION:
+Every purchase is a vote for who the customer is becoming. Map:
+• from_identity: Who they are RIGHT NOW (specific, visceral, the identity they're escaping)
+• to_identity: Who they become AFTER (specific, aspirational)
+• transformation_moment: The exact moment they realise the change has happened
+• identity_statement: One quotable sentence: "I went from ___ to ___."
 
-2. IDENTITY TRANSFORMATION MAP:
-   Every purchase is a vote for who the customer is becoming. Map:
-   • from_identity: Who they are RIGHT NOW (specific, visceral, not flattering — this is the pain state)
-   • to_identity: Who they become AFTER (specific, aspirational, concrete — this is the promised land)
-   • identity_markers: 3-5 specific behaviours, words, and beliefs of the "after" identity. These are content gold — they tell you what the audience wants to BE SEEN doing.
+FRAMEWORK 3 — THE VILLAIN, FEAR, MOMENT OF TRUTH:
+• the_villain: The specific systemic force, bad idea, or broken norm the product fights. Name it precisely.
+• the_fear: The specific psychological fear preventing adoption — in the exact words the customer uses internally.
+• the_moment_of_truth: The trigger event that finally makes them buy. A BEFORE moment, not the discovery of the product.
 
-3. THE VILLAIN:
-   Great marketing needs a villain — not a competitor, but a systemic force, a bad idea, or a broken norm that the entire industry perpetuates.
-   The villain is what the product fights on behalf of the customer.
-   Name it specifically. "Spreadsheets" is too generic. "The myth that tracking time by hand is 'good enough'" is a villain.
-   The villain should make the target audience say "YES — THAT'S EXACTLY IT."
+FRAMEWORK 4 — FOUR FORCES OF PROGRESS (Bob Moesta):
+Map 4 forces with 3-4 specific, concrete strings each:
+• push_forces: Pain pushing them AWAY from the status quo (what's broken/frustrating about how they do it now)
+• pull_forces: What ATTRACTS them toward this product (the dream outcome, the identity upgrade)
+• anxiety_forces: Doubts preventing purchase (what they worry will go wrong if they switch)
+• habit_forces: Status-quo habits pulling them BACK from change (comfort, sunk cost, inertia)
 
-4. THE FEAR:
-   The specific psychological fear that prevents the ideal customer from switching or trying.
-   Not generic fear of change — the exact fear. "What if I invest time and it doesn't work?" "What if my team doesn't adopt it?" "What if it makes me look like I don't know what I'm doing?"
-   Name the fear in the exact words the customer uses internally. This fear must appear — and be resolved — in the content.
-
-5. MOMENT OF TRUTH:
-   The exact moment a user first realises the product has changed them. Not a feature moment — an identity moment.
-   "The first time they [specific action] and [specific feeling/result]."
-   Example: "The first time they closed their laptop on a Friday at 4pm without guilt." This moment is the emotional payoff in every story, every case study, and every before/after post.
-
-CONTENT TRIGGERS:
-After mapping the 5 forces, list 6-8 specific phrases or scenarios that will trigger an emotional response in this audience. These become hooks in tweets, LinkedIn openers, carousel covers. Each trigger must be specific enough that a competitor could NOT use it for their audience.
+FRAMEWORK 5 — CONTENT FRAMES:
+How to frame content at each funnel stage:
+• for_awareness: The psychological lever for top-of-funnel (name the pain or villain without mentioning the product)
+• for_consideration: The frame for mid-funnel (why THIS product specifically resolves their push force)
+• for_decision: The frame for bottom-of-funnel (eliminate the top anxiety force with proof)
 
 CRITICAL: Your response MUST be valid JSON and nothing else.
 
 Return this exact JSON structure:
 {
   "jobs_to_be_done": {
-    "functional": ["specific task 1 they hire this product for", "specific task 2", "specific task 3"],
-    "emotional": ["specific feeling they want to achieve or eliminate 1", "feeling 2", "feeling 3"],
-    "social": ["how using this makes them look in others eyes 1", "social job 2"]
+    "functional_job": "I need to [specific practical outcome] — one sentence.",
+    "emotional_job": "I want to feel [specific emotion] — one sentence.",
+    "social_job": "I want to be seen as [specific identity signal] — one sentence."
   },
   "identity_transformation_map": {
     "from_identity": "Who they are RIGHT NOW — specific, visceral, the exact state they want to escape.",
     "to_identity": "Who they become AFTER — specific, aspirational, concrete.",
-    "identity_markers": [
-      "Specific behaviour of the after identity",
-      "Specific language of the after identity",
-      "Specific belief of the after identity",
-      "Specific visible signal others notice",
-      "Specific thing they no longer do or feel"
-    ]
+    "transformation_moment": "The exact moment they realise the change has happened (specific action + specific feeling).",
+    "identity_statement": "I went from ___ to ___. — one quotable sentence the customer could say."
   },
-  "the_villain": "The specific systemic force, bad idea, or broken norm the product fights. Named precisely.",
+  "the_villain": "The specific systemic force, bad idea, or broken norm the product fights. Named precisely — not a competitor, a systemic force.",
   "the_fear": "The specific psychological fear preventing adoption — in the exact internal words the customer uses.",
-  "moment_of_truth": "The exact first moment a user realises the product has changed them — a specific action + specific feeling/result.",
-  "decision_drivers": {
-    "primary_driver": "The #1 psychological force that finally tips them to buy",
-    "secondary_drivers": ["Supporting psychological reason 1", "Reason 2", "Reason 3"],
-    "blockers": ["Specific psychological force blocking purchase 1", "Blocker 2", "Blocker 3"]
-  },
-  "content_triggers": [
-    "Specific phrase or scenario that triggers emotional recognition in this audience 1",
-    "Trigger 2",
-    "Trigger 3",
-    "Trigger 4",
-    "Trigger 5",
-    "Trigger 6"
-  ]
+  "the_moment_of_truth": "The trigger event that makes them finally buy — a BEFORE moment, specific and vivid.",
+  "push_forces": [
+    "Specific pain pushing them away from status quo 1",
+    "Pain 2",
+    "Pain 3"
+  ],
+  "pull_forces": [
+    "Specific attraction pulling them toward this product 1",
+    "Pull 2",
+    "Pull 3"
+  ],
+  "anxiety_forces": [
+    "Specific doubt preventing purchase 1 (what they fear will go wrong)",
+    "Anxiety 2",
+    "Anxiety 3"
+  ],
+  "habit_forces": [
+    "Specific status-quo habit pulling them back from change 1",
+    "Habit 2",
+    "Habit 3"
+  ],
+  "content_frames": {
+    "for_awareness": "The psychological lever for top-of-funnel content — name the pain or villain without mentioning the product.",
+    "for_consideration": "The frame for mid-funnel — why THIS product specifically resolves their top push force.",
+    "for_decision": "The frame for bottom-of-funnel — eliminate the top anxiety force with a specific proof point."
+  }
 }`;
 
   const prompt = `Build the Psychological Architecture for this brand's target customer.
@@ -3301,13 +3384,16 @@ Return ONLY valid JSON matching the schema above.`;
   } catch (e) {
     logger.warn('[PsychologicalArchitecture] Failed to run agent:', e);
     return {
-      jobs_to_be_done: { functional: [], emotional: [], social: [] },
-      identity_transformation_map: { from_identity: '', to_identity: '', identity_markers: [] },
+      jobs_to_be_done: { functional_job: '', emotional_job: '', social_job: '' },
+      identity_transformation_map: { from_identity: '', to_identity: '', transformation_moment: '', identity_statement: '' },
       the_villain: state.product_intelligence?.the_enemy ?? '',
       the_fear: '',
-      moment_of_truth: '',
-      decision_drivers: { primary_driver: '', secondary_drivers: [], blockers: [] },
-      content_triggers: [],
+      the_moment_of_truth: '',
+      push_forces: [],
+      pull_forces: [],
+      anxiety_forces: [],
+      habit_forces: [],
+      content_frames: { for_awareness: '', for_consideration: '', for_decision: '' },
     };
   }
 }
@@ -3511,6 +3597,152 @@ Return ONLY valid JSON.`;
       raw_feedback: feedbackNote ?? '',
     };
   }
+}
+
+// ============================================
+// SPRINT 4 — STYLE REFERENCE (3-PARAM VERSION)
+// ============================================
+
+/**
+ * Sprint 4: Analyse starred/flagged posts to extract concrete, repeatable voice patterns.
+ * This is the 3-param version (no state) used for simpler callers that don't need brand context.
+ * For the full 4-param version with brand context, use analyzeStarredPosts().
+ *
+ * @param starredPosts       - Posts the user loved (extract patterns to replicate)
+ * @param flaggedPosts       - Posts the user disliked (extract patterns to avoid)
+ * @param freeTextFeedback   - User's free-text feedback notes
+ */
+export async function generateStyleReferenceAnalysis(
+  starredPosts: any[],
+  flaggedPosts: any[],
+  freeTextFeedback: string
+): Promise<import('../types').StyleReference> {
+  if (starredPosts.length === 0) {
+    return {
+      starred_post_count: 0,
+      common_voice_patterns: [],
+      hook_style: 'No starred posts — continue with default voice from tone selection',
+      tone_descriptors: [],
+      avoid_patterns: [],
+      raw_feedback: freeTextFeedback,
+      current_style_guide: '',
+    };
+  }
+
+  const ai = new GoogleGenAI({ apiKey: getApiKey() });
+  const model = DEFAULT_GEMINI_MODEL;
+
+  const systemInstruction = `You are a content strategist analysing a set of social media posts to extract concrete, repeatable voice and structural patterns.
+
+Your output will be injected into future content generation prompts. Be specific — "uses direct address + rhetorical question + specific number" is useful. "engaging and authentic" is useless.
+
+Analyse the STARRED posts for what to replicate. Analyse the FLAGGED posts for what to avoid.
+
+Return ONLY valid JSON matching this schema:
+{
+  "common_voice_patterns": [
+    "string — a specific, repeatable pattern observed in 2+ starred posts",
+    "string — another pattern",
+    "string — another pattern"
+  ],
+  "hook_style": "string — one-paragraph description of the dominant hook format across starred posts",
+  "tone_descriptors": [
+    "string — one-word or short-phrase descriptor of the voice in starred posts",
+    "string — another descriptor",
+    "string — another descriptor"
+  ],
+  "avoid_patterns": [
+    "string — a specific pattern from FLAGGED posts to avoid",
+    "string — another avoid pattern"
+  ],
+  "current_style_guide": "string — a 3-4 sentence paragraph a content writer could read before generating any post to immediately write in the right voice. Specific, actionable, concrete."
+}`;
+
+  try {
+    const response = await ai.models.generateContent({
+      model,
+      contents: `Analyse these starred posts and extract concrete voice patterns.
+
+STARRED POSTS (user loved these — extract what makes them work):
+${JSON.stringify(starredPosts, null, 2)}
+
+FLAGGED POSTS (user disliked these — extract what to avoid):
+${JSON.stringify(flaggedPosts, null, 2)}
+
+USER'S RAW FEEDBACK NOTES:
+"${freeTextFeedback || 'None provided'}"
+
+Extract 3-5 specific, repeatable patterns from the starred posts. Be diagnostic, not descriptive.`,
+      config: {
+        systemInstruction,
+        responseMimeType: 'application/json',
+        temperature: 0.3,
+      },
+    });
+
+    const result = extractJSON(response.text || '{}');
+    return {
+      starred_post_count: starredPosts.length,
+      common_voice_patterns: result.common_voice_patterns ?? [],
+      hook_style: result.hook_style ?? 'Pattern extraction failed',
+      tone_descriptors: result.tone_descriptors ?? [],
+      avoid_patterns: result.avoid_patterns ?? [],
+      raw_feedback: freeTextFeedback,
+      current_style_guide: result.current_style_guide ?? '',
+    };
+  } catch (e) {
+    logger.warn('[StyleReference] generateStyleReferenceAnalysis failed:', e);
+    return {
+      starred_post_count: starredPosts.length,
+      common_voice_patterns: [],
+      hook_style: 'Analysis failed — continue with default voice',
+      tone_descriptors: [],
+      avoid_patterns: [],
+      raw_feedback: freeTextFeedback,
+      current_style_guide: '',
+    };
+  }
+}
+
+/**
+ * Sprint 4: Render a StyleReference as a formatted prompt block.
+ * Used in Weeks 2-4 content generation to keep new posts consistent with
+ * the voice patterns extracted from the user's starred posts at CP4.
+ * Returns empty string if no style reference exists or no posts were starred.
+ */
+export function buildStyleReferenceBlock(styleRef: import('../types').StyleReference | null | undefined): string {
+  if (!styleRef || styleRef.starred_post_count === 0) return '';
+
+  return `
+════════════════════════════════════════════════════════════════
+STYLE REFERENCE — DERIVED FROM USER'S STARRED POSTS (CP4)
+════════════════════════════════════════════════════════════════
+The user starred ${styleRef.starred_post_count} posts. The patterns below define what
+"great" looks like for THIS brand. Replicate these patterns — do not drift from them.
+
+STYLE GUIDE (read this before writing anything):
+${styleRef.current_style_guide || 'No style guide generated — use default brand voice'}
+
+COMMON VOICE PATTERNS (replicate these):
+${styleRef.common_voice_patterns.length > 0
+    ? styleRef.common_voice_patterns.map((p: string, i: number) => `  ${i + 1}. ${p}`).join('\n')
+    : '  None extracted yet'}
+
+DOMINANT HOOK STYLE:
+  ${styleRef.hook_style}
+
+TONE DESCRIPTORS:
+${styleRef.tone_descriptors.length > 0
+    ? styleRef.tone_descriptors.map((t: string) => `  • ${t}`).join('\n')
+    : '  None extracted yet'}
+
+${styleRef.avoid_patterns.length > 0 ? `PATTERNS TO AVOID (from flagged posts):
+${styleRef.avoid_patterns.map((p: string, i: number) => `  🚫 ${i + 1}. ${p}`).join('\n')}` : ''}
+
+${styleRef.raw_feedback ? `USER'S RAW FEEDBACK:
+  "${styleRef.raw_feedback}"` : ''}
+════════════════════════════════════════════════════════════════
+`;
 }
 
 // ============================================
