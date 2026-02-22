@@ -57,6 +57,8 @@ export const PHASE_1_AGENT_IDS = [
   AgentID.TREND_DETECTION,
   /** Sprint 1: VOC agent runs last in Phase 1 so competitor/audience outputs are available as context */
   AgentID.VOICE_OF_CUSTOMER,
+  /** Sprint 4: Psychological Architecture runs after VOC so it can use verbatim customer quotes */
+  AgentID.PSYCHOLOGICAL_ARCHITECTURE,
 ] as const;
 
 export const PHASE_2_AGENT_IDS = [
@@ -85,6 +87,8 @@ export const SEARCH_GROUNDED_AGENTS = new Set([
   AgentID.TREND_DETECTION,
   /** Sprint 1: VOC agent searches Reddit/G2/Trustpilot for real customer language */
   AgentID.VOICE_OF_CUSTOMER,
+  /** Sprint 4: Psychological Architecture — searches for JTBD research, buying-trigger studies */
+  AgentID.PSYCHOLOGICAL_ARCHITECTURE,
 ]);
 
 // ============================================
@@ -306,6 +310,51 @@ export const INSTAGRAM_BANNED_OPENINGS: string[] = [
   'Happy [day of week]!',
   'Good morning!',
   'Wishing you a',
+];
+
+// ============================================
+// SPRINT 4 — POSITIVE PLATFORM STRUCTURE CONSTANTS
+// ============================================
+
+/**
+ * LinkedIn post structure — 4 narrative beats.
+ * Every LinkedIn post must use this sequence.
+ * Beat 1 MUST be a vulnerability hook (personal admission or failure — NOT an achievement announcement).
+ */
+export const LINKEDIN_STORY_BEATS: string[] = [
+  'BEAT 1 — VULNERABILITY HOOK: Start with a personal admission, embarrassing mistake, or painful failure. NOT an achievement. NOT "excited to share." The reader must think "that\'s me" or "I\'ve been there."',
+  'BEAT 2 — THE STAKES: What was at risk? Career, money, reputation, relationship, health? Be specific. "I almost lost a client" > "It was a difficult situation."',
+  'BEAT 3 — THE UNEXPECTED INSIGHT: The thing you wish you\'d known. Must be counterintuitive — something a seasoned professional would not say in a keynote. Challenge a mainstream belief.',
+  'BEAT 4 — DIRECT APPLICATION: One concrete, immediately actionable thing the reader can do with this insight. Not "reflect on your approach." A specific action.',
+];
+
+/**
+ * Blog post SEO headline formula (Sprint 4).
+ * Title must satisfy: [Primary Keyword] + [Power Word] + [Specific Number] + [Actionable Outcome].
+ */
+export const BLOG_HEADLINE_FORMULA =
+  '[Primary Keyword]: [Power Word] [Specific Number] [Ways/Strategies/Mistakes/Steps] to [Specific Measurable Outcome]';
+
+/**
+ * Blog post contrarian opener requirement.
+ * First paragraph must challenge the most common assumption held by the target audience,
+ * backed by a specific statistic or named example.
+ */
+export const BLOG_CONTRARIAN_OPENER_RULE =
+  'The opening paragraph must challenge the most widely-held assumption in this space. ' +
+  'State the assumption, then immediately counter it with a specific number, named company, or dated example. ' +
+  'Do not open with "In today\'s world" or any scene-setting platitude.';
+
+/**
+ * Instagram carousel structure — Sprint 4 overhaul.
+ * Hook must work as a standalone visual slide (carousel cover).
+ * Carousel > static for reach; Reels > both for new-audience discovery.
+ */
+export const INSTAGRAM_CAROUSEL_STRUCTURE: string[] = [
+  'SLIDE 1 (COVER): Hook — 5 words max, must work as a standalone poster. The question or statement that forces a swipe. Test: would this stop a scroll if the image was blacked out?',
+  'SLIDES 2-4 (TENSION): One point per slide. Short. Each slide ends with a micro-cliffhanger.',
+  'SLIDES 5-7 (RESOLUTION): The payoff. Specific. Actionable. References at least 1 item from the Specificity Pack.',
+  'SLIDE 8 (CTA): Save this / Share with someone who needs it / Comment [word] to get [resource]. Never "Follow for more."',
 ];
 
 // ============================================
