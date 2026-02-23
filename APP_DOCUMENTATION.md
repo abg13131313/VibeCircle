@@ -1,6 +1,6 @@
 # Strategic Marketing Intelligence System — App Documentation
 
-> **Last Updated:** 2026-02-23
+> **Last Updated:** 2026-02-23 (rev 2)
 > **Purpose:** Single source of truth for what this app does, its full flow, and every capability — including what is visible vs invisible to the user.
 > **Update this file after every feature change.**
 
@@ -185,8 +185,8 @@ STEP 10 — Background Publishing
 | 30 days of daily social content | ✅ | ✅ (DailyContentProgress) |
 | Day-by-day progress tracker | ✅ | ✅ (progress bar + day boxes) |
 | Multi-format content (Posts, Carousels, Threads, Articles) | ✅ | ✅ |
-| Context-aware generation (uses previous days) | ✅ | ❌ (invisible) |
-| Style reference from starred posts | ✅ | ❌ (invisible) |
+| Context-aware generation (uses previous days) | ✅ | ✅ ("Using previous days for context" badge from day 2 onward in DailyContentProgress) |
+| Style reference from starred posts | ✅ | ✅ ("Applying your starred style references" badge when starred posts exist in DailyContentProgress) |
 | Estimated time / ETA per day | ✅ | ✅ ("~Xm Ys remaining" estimate in DailyContentProgress) |
 | Failed day error state | ✅ | ✅ (red day boxes + error notice in DailyContentProgress) |
 
@@ -247,6 +247,8 @@ STEP 10 — Background Publishing
 | Cancel individual jobs | ✅ | ✅ (Cancel Job button per queued post row) |
 | Scheduler pause / resume | ✅ | ✅ (Pause/Resume button in Scheduling Queue header) |
 | Job completion toast/notification | ✅ | ✅ (ToastNotification — success/failure/retry/cancel) |
+| Job priority color-coded in queue | ✅ | ✅ (🔴/🟡/🔵/🟢 priority badge on every post row) |
+| Completed job flash before removal | ✅ | ✅ (green "Completed — published to X" badge for 5s) |
 
 ---
 
@@ -258,10 +260,8 @@ Processes still running with **zero UI feedback** (remaining gaps):
 
 | Background Process | File | What User Sees | What User Should See |
 |---|---|---|---|
-| Context-aware content (uses day N-1 for day N) | `geminiService.ts` | Nothing | Could mention "Using previous days for context" |
-| Style reference from starred posts injected into prompts | `geminiService.ts` | Nothing | Could mention "Applying your starred style references" |
 | OAuth token auto-refresh | `socialAuth.ts` | Nothing | Nothing (OK — this is fine) |
-| Completed jobs auto-removed after 1 min | `jobQueue.ts` | Disappears silently | Could briefly show "Completed" state |
+| Completed jobs auto-removed after 1 min | `jobQueue.ts` | Brief "Completed" flash for 5s, then disappears | ✅ Addressed |
 
 ### What Was Fixed (now visible to the user)
 
@@ -270,6 +270,8 @@ Processes still running with **zero UI feedback** (remaining gaps):
 | Form auto-save to Supabase | `authDatabase.ts` | "Saving…" → "Auto-saved ✓" indicator in InputForm |
 | Quality Gate Agent rewrites bad content | `geminiService.ts` | "Improving content quality…" badge in DailyContentProgress |
 | Image Art Director Agent generates briefs | `geminiService.ts` | "Creating image briefs…" badge in DailyContentProgress |
+| Context-aware content (uses day N-1 for day N) | `geminiService.ts` | "Using previous days for context" badge from day 2 onward |
+| Style reference from starred posts injected into prompts | `geminiService.ts` | "Applying your starred style references" badge when starred posts exist |
 | Scheduler fires a scheduled post | `scheduler.ts` | Toast: "Post published to [Channel]" or "Failed to publish" |
 | Job retry after failure | `jobQueue.ts` | "Retrying… N/M" badge on job card + warning toast |
 | Job queue processes 3 concurrent jobs | `jobQueue.ts` | Visual slot bar (3 filled/empty segments) |
@@ -277,6 +279,8 @@ Processes still running with **zero UI feedback** (remaining gaps):
 | Scheduler running / paused state | `scheduler.ts` | ACTIVE/PAUSED badge + Pause/Resume button |
 | Agent elapsed time | `geminiService.ts` | Live timer per running agent in ProgressTracker |
 | Agent error details | `geminiService.ts` | Expandable error block on failed agent cards |
+| Job priority not visible | `jobQueue.ts` | 🔴/🟡/🔵/🟢 priority badge on every post row in Scheduling Queue |
+| Completed jobs disappear silently | `jobQueue.ts` | Green "Completed — published to X" flash badge for 5s before removal |
 
 ---
 
@@ -412,16 +416,11 @@ VITE_GOOGLE_CLIENT_SECRET=
 
 These are features that work in code but are **completely invisible to the user**. The user has to read logs to know if the app is doing anything.
 
-> **All Critical and High gaps have been resolved.** See Section 5 for the full list of what was fixed.
+> **All Critical, High, and Medium gaps have been resolved.** See Section 5 for the full list of what was fixed.
 
-### 🟢 Medium — Nice to Have (Remaining)
+### No open UI gaps remain.
 
-| Gap | Impact | Fix Needed |
-|---|---|---|
-| Job priority not color-coded in queue | Can't tell critical vs low priority jobs at a glance | Add priority badge (🔴 Critical, 🟡 High, etc.) to job cards in Scheduling Queue |
-| Context-aware generation not surfaced | User doesn't know day N builds on day N-1 | Could mention "Using previous days for context" in DailyContentProgress |
-| Style references not surfaced | User doesn't know starred posts shape generation style | Could mention "Applying your starred style references" in DailyContentProgress |
-| Completed jobs silently removed after 1 min | Disappears without feedback | Could briefly flash a "Completed" badge before removal |
+The only intentionally invisible background process is OAuth token auto-refresh (`socialAuth.ts`) — this is silent by design (no user action needed, and showing it would be noisy).
 
 ---
 
@@ -437,4 +436,4 @@ After **every** feature addition or change:
 
 ---
 
-*This document was originally generated by analyzing the full codebase on 2026-02-22. Last updated 2026-02-23 to reflect UI gap fixes.*
+*This document was originally generated by analyzing the full codebase on 2026-02-22. Last updated 2026-02-23 (rev 2) — all UI gaps resolved.*
