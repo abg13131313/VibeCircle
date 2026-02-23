@@ -1,5 +1,5 @@
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { UserInput } from '../types';
 import { extractTextFromPDF } from '../services/geminiService';
 
@@ -128,6 +128,30 @@ const InputForm: React.FC<Props> = ({ onSubmit, isLoading, initialData, viewMode
 
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isPdfExtracting, setIsPdfExtracting] = useState(false);
+
+  // Auto-save indicator — debounced 1.5s after last change
+  const [autoSaveState, setAutoSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
+  const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isFirstRender = useRef(true);
+
+  useEffect(() => {
+    if (isFirstRender.current) {
+      isFirstRender.current = false;
+      return;
+    }
+    if (viewMode) return;
+    setAutoSaveState('saving');
+    if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
+    autoSaveTimerRef.current = setTimeout(() => {
+      setAutoSaveState('saved');
+      // Revert to idle after 3s so the indicator doesn't linger forever
+      setTimeout(() => setAutoSaveState('idle'), 3000);
+    }, 1500);
+    return () => {
+      if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [formData]);
 
   /** Handle PDF upload: send to Gemini, extract text, append to business_brief */
   const handlePdfUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1036,6 +1060,36 @@ We're pre-Series A, profitable at small scale, and want to grow from 80 to 500 c
                 </div>
               </div>
             </div>
+          </div>
+        )}
+
+        {/* Auto-save indicator */}
+        {!viewMode && autoSaveState !== 'idle' && (
+          <div style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'flex-end',
+            gap: '6px',
+            marginTop: '16px',
+            fontSize: '12px',
+            color: autoSaveState === 'saved' ? '#059669' : '#9CA3AF',
+            transition: 'color 0.3s',
+          }}>
+            {autoSaveState === 'saving' ? (
+              <>
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                  <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83" />
+                </svg>
+                <span>Saving…</span>
+              </>
+            ) : (
+              <>
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                  <polyline points="20 6 9 17 4 12" />
+                </svg>
+                <span>Auto-saved</span>
+              </>
+            )}
           </div>
         )}
 

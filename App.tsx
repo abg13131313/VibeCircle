@@ -62,6 +62,7 @@ import CompetitorMonitor from './components/CompetitorMonitor';
 import SchedulingQueue from './components/SchedulingQueue';
 import CommunityHub from './components/CommunityHub';
 import WeeklyReview from './components/WeeklyReview';
+import ToastNotification from './components/ToastNotification';
 
 const INITIAL_AGENTS: AgentProgress[] = [
   { id: AgentID.ORCHESTRATOR, name: 'Orchestrator', phase: 0, status: 'idle' },
@@ -119,15 +120,18 @@ function viewFromPath(pathname: string): FlowStep | undefined {
 
 function App() {
   return (
-    <Routes>
-      {/* Use a single AppContent element for all campaign sub-routes to prevent remounting */}
-      <Route path="/brands/:brandId/campaigns/:campaignId/*" element={<AppContent />} />
-      <Route path="/brands/:brandId/campaigns" element={<AppContent initialView="brand_dashboard" />} />
-      <Route path="/brands/:brandId" element={<AppContent initialView="brand_dashboard" />} />
-      <Route path="/brands" element={<AppContent initialView="brand_selection" />} />
-      <Route path="/" element={<AppContent />} />
-      <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+    <>
+      <Routes>
+        {/* Use a single AppContent element for all campaign sub-routes to prevent remounting */}
+        <Route path="/brands/:brandId/campaigns/:campaignId/*" element={<AppContent />} />
+        <Route path="/brands/:brandId/campaigns" element={<AppContent initialView="brand_dashboard" />} />
+        <Route path="/brands/:brandId" element={<AppContent initialView="brand_dashboard" />} />
+        <Route path="/brands" element={<AppContent initialView="brand_selection" />} />
+        <Route path="/" element={<AppContent />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+      <ToastNotification />
+    </>
   );
 }
 

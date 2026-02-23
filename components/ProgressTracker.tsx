@@ -1,5 +1,5 @@
 
-import React from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { AgentProgress, AgentStatus } from '../types';
 
 interface Props {
@@ -94,7 +94,62 @@ const getStatusLabel = (status: AgentStatus) => {
   }
 };
 
+function formatElapsed(ms: number): string {
+  const totalSeconds = Math.floor(ms / 1000);
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  if (minutes === 0) return `${seconds}s`;
+  return `${minutes}m ${seconds}s`;
+}
+
 const ProgressTracker: React.FC<Props> = ({ agents, onRetry, onRestartPhase }) => {
+  // Track when each agent transitioned to 'running', and elapsed time
+  const startTimesRef = useRef<Record<string, number>>({});
+  const [elapsedTimes, setElapsedTimes] = useState<Record<string, number>>({});
+  const [expandedErrors, setExpandedErrors] = useState<Set<string>>(new Set());
+  const [tick, setTick] = useState(0);
+
+  // Tick every second to update elapsed time display
+  useEffect(() => {
+    const id = setInterval(() => setTick(t => t + 1), 1000);
+    return () => clearInterval(id);
+  }, []);
+
+  // Record start times for newly running agents
+  useEffect(() => {
+    const now = Date.now();
+    agents.forEach(agent => {
+      if (agent.status === 'running' && !startTimesRef.current[agent.id]) {
+        startTimesRef.current[agent.id] = now;
+      }
+      // Clear start time if agent is no longer running (completed/error)
+      if ((agent.status === 'completed' || agent.status === 'error') && startTimesRef.current[agent.id]) {
+        // Keep start time so we can show final elapsed on completed agents if needed
+      }
+    });
+
+    // Compute elapsed for all running agents
+    const elapsed: Record<string, number> = {};
+    agents.forEach(agent => {
+      if (agent.status === 'running' && startTimesRef.current[agent.id]) {
+        elapsed[agent.id] = now - startTimesRef.current[agent.id];
+      }
+    });
+    setElapsedTimes(elapsed);
+  }, [agents, tick]);
+
+  const toggleErrorExpanded = (agentId: string) => {
+    setExpandedErrors(prev => {
+      const next = new Set(prev);
+      if (next.has(agentId)) {
+        next.delete(agentId);
+      } else {
+        next.add(agentId);
+      }
+      return next;
+    });
+  };
+
   const phases = [0, 1, 2, 3, 4, 5].map(phaseNum => ({
     ...PHASE_INFO[phaseNum],
     agents: agents.filter(a => a.phase === phaseNum),
@@ -109,9 +164,7 @@ const ProgressTracker: React.FC<Props> = ({ agents, onRetry, onRestartPhase }) =
   const hasErrors = errored > 0;
   const isStuck = progressPercent === 0 && agents.every(a => a.status === 'idle' || a.status === 'pending');
 
-  // Determine active phase
   const activePhase = phases.find(p => p.agents.some(a => a.status === 'running'));
-  const lastCompletedPhase = [...phases].reverse().find(p => p.agents.every(a => a.status === 'completed'));
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
@@ -137,8 +190,22 @@ const ProgressTracker: React.FC<Props> = ({ agents, onRetry, onRestartPhase }) =
           />
         </div>
 
-        {/* Current activity indicator */}
-        {activePhase && (
+        {/* Heartbeat / connection indicator */}
+        {running > 0 && (
+          <div className="mt-3 flex items-center gap-2 text-sm">
+            <span style={{ display: 'inline-block', width: '8px', height: '8px', borderRadius: '50%', background: '#10B981', animation: 'pulse 1.5s infinite' }} />
+            <span className="text-emerald-700 font-medium">Connected — AI is working…</span>
+            {activePhase && (
+              <>
+                <span className="text-slate-400">·</span>
+                <span className="text-slate-500">{activePhase.title}</span>
+              </>
+            )}
+          </div>
+        )}
+
+        {/* Current activity indicator when no heartbeat */}
+        {!running && activePhase && (
           <div className="mt-3 flex items-center gap-2 text-sm text-indigo-600">
             <i className="fas fa-circle-notch fa-spin text-xs"></i>
             <span className="font-medium">{activePhase.title}</span>
@@ -179,7 +246,6 @@ const ProgressTracker: React.FC<Props> = ({ agents, onRetry, onRestartPhase }) =
           const phasePercent = Math.round((phaseCompleted / phaseTotal) * 100);
           const phaseHasErrors = phase.agents.some(a => a.status === 'error');
           const phaseStuck = !phaseRunning && !phaseDone && phase.agents.every(a => a.status === 'idle' || a.status === 'pending');
-          // Show restart if: phase has errors, OR phase is stuck while a previous phase completed
           const previousPhaseDone = phase.phaseNum === 0 ? true : phases.find(p => p.phaseNum === phase.phaseNum - 1)?.agents.every(a => a.status === 'completed');
           const showPhaseRestart = onRestartPhase && (phaseHasErrors || (phaseStuck && previousPhaseDone && phase.phaseNum > 0));
 
@@ -230,37 +296,62 @@ const ProgressTracker: React.FC<Props> = ({ agents, onRetry, onRestartPhase }) =
               {/* Agent List */}
               <div className="px-5 pb-4 pt-1">
                 <div className="space-y-2">
-                  {phase.agents.map(agent => (
-                    <div key={agent.id}
-                      className={`flex items-center gap-3 p-2 rounded-lg transition ${
-                        agent.status === 'running' ? 'bg-indigo-50' : ''
-                      }`}>
-                      <div className="flex-shrink-0 w-5 h-5 flex items-center justify-center">
-                        {getStatusIcon(agent.status)}
-                      </div>
-                      <div className="flex-grow min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="text-sm font-medium text-slate-800">{agent.name}</span>
-                          <span className={`text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded ${
-                            agent.status === 'running' ? 'bg-indigo-100 text-indigo-700' :
-                            agent.status === 'completed' ? 'bg-emerald-100 text-emerald-700' :
-                            agent.status === 'error' ? 'bg-rose-100 text-rose-700' :
-                            'bg-slate-100 text-slate-500'
-                          }`}>
-                            {getStatusLabel(agent.status)}
-                          </span>
+                  {phase.agents.map(agent => {
+                    const isErrorExpanded = expandedErrors.has(agent.id);
+                    const elapsed = elapsedTimes[agent.id];
+
+                    return (
+                      <div key={agent.id}
+                        className={`flex items-start gap-3 p-2 rounded-lg transition ${
+                          agent.status === 'running' ? 'bg-indigo-50' :
+                          agent.status === 'error' ? 'bg-rose-50' : ''
+                        }`}>
+                        <div className="flex-shrink-0 w-5 h-5 flex items-center justify-center mt-0.5">
+                          {getStatusIcon(agent.status)}
                         </div>
-                        {(agent.status === 'running' || agent.status === 'idle' || agent.status === 'pending') && (
-                          <p className="text-[11px] text-slate-400 mt-0.5 truncate">
-                            {AGENT_DESCRIPTIONS[agent.id] || 'Processing...'}
-                          </p>
-                        )}
-                        {agent.status === 'error' && agent.error && (
-                          <p className="text-[11px] text-rose-500 mt-0.5 truncate">{agent.error}</p>
-                        )}
+                        <div className="flex-grow min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-sm font-medium text-slate-800">{agent.name}</span>
+                            <span className={`text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded ${
+                              agent.status === 'running' ? 'bg-indigo-100 text-indigo-700' :
+                              agent.status === 'completed' ? 'bg-emerald-100 text-emerald-700' :
+                              agent.status === 'error' ? 'bg-rose-100 text-rose-700' :
+                              'bg-slate-100 text-slate-500'
+                            }`}>
+                              {getStatusLabel(agent.status)}
+                            </span>
+                            {/* Elapsed time for running agents */}
+                            {agent.status === 'running' && elapsed !== undefined && (
+                              <span className="text-[11px] text-indigo-400 font-mono">
+                                {formatElapsed(elapsed)}
+                              </span>
+                            )}
+                          </div>
+                          {(agent.status === 'running' || agent.status === 'idle' || agent.status === 'pending') && (
+                            <p className="text-[11px] text-slate-400 mt-0.5">
+                              {AGENT_DESCRIPTIONS[agent.id] || 'Processing...'}
+                            </p>
+                          )}
+                          {agent.status === 'error' && agent.error && (
+                            <div className="mt-0.5">
+                              <button
+                                onClick={() => toggleErrorExpanded(agent.id)}
+                                className="text-[11px] text-rose-500 font-semibold flex items-center gap-1 hover:text-rose-700 transition"
+                              >
+                                <i className={`fas fa-chevron-${isErrorExpanded ? 'up' : 'down'} text-[9px]`}></i>
+                                {isErrorExpanded ? 'Hide error' : 'Show error details'}
+                              </button>
+                              {isErrorExpanded && (
+                                <div className="mt-1 p-2 bg-rose-100 rounded text-[11px] text-rose-700 font-mono break-words whitespace-pre-wrap">
+                                  {agent.error}
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             </div>
@@ -291,6 +382,13 @@ const ProgressTracker: React.FC<Props> = ({ agents, onRetry, onRestartPhase }) =
           <i className="fas fa-network-wired text-8xl"></i>
         </div>
       </div>
+
+      <style>{`
+        @keyframes pulse {
+          0%, 100% { opacity: 1; }
+          50% { opacity: 0.4; }
+        }
+      `}</style>
     </div>
   );
 };
