@@ -1,6 +1,6 @@
 # Strategic Marketing Intelligence System — App Documentation
 
-> **Last Updated:** 2026-02-22
+> **Last Updated:** 2026-02-23
 > **Purpose:** Single source of truth for what this app does, its full flow, and every capability — including what is visible vs invisible to the user.
 > **Update this file after every feature change.**
 
@@ -146,7 +146,7 @@ STEP 10 — Background Publishing
 | 8-step intake form with progressive disclosure | ✅ | ✅ |
 | Website URL scraping for product intelligence | ✅ | ✅ (scraping modal) |
 | PDF document upload & text extraction | ✅ | ✅ |
-| Form auto-save to Supabase | ✅ | ❌ (silent) |
+| Form auto-save to Supabase | ✅ | ⚠️ "Auto-saved" indicator shown (Supabase write is background) |
 
 ### 4.2 AI Agent Pipeline
 | Capability | Available | Visible in UI |
@@ -154,12 +154,13 @@ STEP 10 — Background Publishing
 | 7 parallel market research agents | ✅ | ✅ (ProgressTracker) |
 | 4 sequential strategy agents | ✅ | ✅ (ProgressTracker) |
 | 3 execution planning agents | ✅ | ✅ (ProgressTracker) |
-| Content Quality Gate (80+ banned phrases) | ✅ | ❌ (runs silently) |
-| Image Art Director Agent (cinematic briefs) | ✅ | ❌ (runs silently) |
+| Content Quality Gate (80+ banned phrases) | ✅ | ✅ ("Improving content quality…" badge in DailyContentProgress) |
+| Image Art Director Agent (cinematic briefs) | ✅ | ✅ ("Creating image briefs…" badge in DailyContentProgress) |
 | Per-agent status (running / done / failed / queued) | ✅ | ✅ (ProgressTracker) |
 | Overall progress bar | ✅ | ✅ (ProgressTracker) |
-| Error banner on agent failure | ✅ | ✅ (ProgressTracker) |
-| Elapsed time / ETA per agent | ❌ | ❌ |
+| Error banner on agent failure | ✅ | ✅ (ProgressTracker — expandable error detail) |
+| Elapsed time per running agent | ✅ | ✅ (live timer in ProgressTracker agent cards) |
+| Heartbeat / connection indicator during long runs | ✅ | ✅ ("Connected — AI is working…" in ProgressTracker) |
 
 ### 4.3 Human Checkpoints (5 Gates)
 | Checkpoint | Available | Visible in UI |
@@ -186,8 +187,8 @@ STEP 10 — Background Publishing
 | Multi-format content (Posts, Carousels, Threads, Articles) | ✅ | ✅ |
 | Context-aware generation (uses previous days) | ✅ | ❌ (invisible) |
 | Style reference from starred posts | ✅ | ❌ (invisible) |
-| Estimated time per day / completion | ❌ | ❌ |
-| Failed day error state | ❌ | ❌ |
+| Estimated time / ETA per day | ✅ | ✅ ("~Xm Ys remaining" estimate in DailyContentProgress) |
+| Failed day error state | ✅ | ✅ (red day boxes + error notice in DailyContentProgress) |
 
 ### 4.6 Content 360 Dashboard
 | Capability | Available | Visible in UI |
@@ -239,13 +240,13 @@ STEP 10 — Background Publishing
 ### 4.10 Background Services
 | Service | Available | Visible in UI |
 |---|---|---|
-| Auto-scheduler (checks every 60s) | ✅ | ⚠️ Partial (status badge only) |
-| Job Queue (3 concurrent slots) | ✅ | ⚠️ Partial (counts only) |
-| Retry logic with exponential backoff | ✅ | ❌ (completely invisible) |
-| Job failure error details | ✅ (in code) | ❌ (not shown in UI) |
-| Pause / cancel individual jobs | ✅ (in code) | ❌ (no UI button) |
-| Scheduler pause / resume | ✅ (in code) | ❌ (no UI button) |
-| Job completion toast/notification | ❌ | ❌ |
+| Auto-scheduler (checks every 60s) | ✅ | ✅ (ACTIVE/PAUSED badge + Pause/Resume toggle button) |
+| Job Queue (3 concurrent slots) | ✅ | ✅ (slot bar visualization + counts) |
+| Retry logic with exponential backoff | ✅ | ✅ ("Retrying… N/M" badge on job cards + toast) |
+| Job failure error details | ✅ | ✅ (persistent error card with reason + Dismiss button) |
+| Cancel individual jobs | ✅ | ✅ (Cancel Job button per queued post row) |
+| Scheduler pause / resume | ✅ | ✅ (Pause/Resume button in Scheduling Queue header) |
+| Job completion toast/notification | ✅ | ✅ (ToastNotification — success/failure/retry/cancel) |
 
 ---
 
@@ -253,21 +254,29 @@ STEP 10 — Background Publishing
 
 ### What Happens Completely Invisible to the User
 
-These are real, functional processes running in the background with **zero UI feedback**:
+Processes still running with **zero UI feedback** (remaining gaps):
 
 | Background Process | File | What User Sees | What User Should See |
 |---|---|---|---|
-| Form auto-save to Supabase | `authDatabase.ts` | Nothing | "Saved" indicator |
-| Quality Gate Agent rewrites bad content | `geminiService.ts` | Nothing | "Improving content quality..." message |
-| Image Art Director Agent generates briefs | `geminiService.ts` | Nothing | "Creating image briefs..." message |
 | Context-aware content (uses day N-1 for day N) | `geminiService.ts` | Nothing | Could mention "Using previous days for context" |
 | Style reference from starred posts injected into prompts | `geminiService.ts` | Nothing | Could mention "Applying your starred style references" |
 | OAuth token auto-refresh | `socialAuth.ts` | Nothing | Nothing (OK — this is fine) |
-| Scheduler fires a scheduled post | `scheduler.ts` | Nothing | Toast: "Post published to Instagram!" |
-| Job retry after failure | `jobQueue.ts` | Nothing | Toast: "Retrying failed post (attempt 2/3)..." |
-| Job queue processes 3 concurrent jobs | `jobQueue.ts` | Counts only | Visual slot indicators |
-| Job fails permanently (all retries exhausted) | `jobQueue.ts` | Nothing | Error notification with reason |
 | Completed jobs auto-removed after 1 min | `jobQueue.ts` | Disappears silently | Could briefly show "Completed" state |
+
+### What Was Fixed (now visible to the user)
+
+| Background Process | File | What User Now Sees |
+|---|---|---|
+| Form auto-save to Supabase | `authDatabase.ts` | "Saving…" → "Auto-saved ✓" indicator in InputForm |
+| Quality Gate Agent rewrites bad content | `geminiService.ts` | "Improving content quality…" badge in DailyContentProgress |
+| Image Art Director Agent generates briefs | `geminiService.ts` | "Creating image briefs…" badge in DailyContentProgress |
+| Scheduler fires a scheduled post | `scheduler.ts` | Toast: "Post published to [Channel]" or "Failed to publish" |
+| Job retry after failure | `jobQueue.ts` | "Retrying… N/M" badge on job card + warning toast |
+| Job queue processes 3 concurrent jobs | `jobQueue.ts` | Visual slot bar (3 filled/empty segments) |
+| Job fails permanently (all retries exhausted) | `jobQueue.ts` | Persistent error card in Scheduling Queue + error toast |
+| Scheduler running / paused state | `scheduler.ts` | ACTIVE/PAUSED badge + Pause/Resume button |
+| Agent elapsed time | `geminiService.ts` | Live timer per running agent in ProgressTracker |
+| Agent error details | `geminiService.ts` | Expandable error block on failed agent cards |
 
 ---
 
@@ -306,6 +315,7 @@ These are real, functional processes running in the background with **zero UI fe
 | WebsiteScrapingResults | `WebsiteScrapingResults.tsx` | Scraping preview modal |
 | WeeklyPhaseBanner | `WeeklyPhaseBanner.tsx` | Weekly progress banner |
 | ErrorBoundary | `ErrorBoundary.tsx` | Error handling wrapper |
+| ToastNotification | `ToastNotification.tsx` | Global event-driven toast system (success/error/warning/info) |
 
 ---
 
@@ -335,17 +345,19 @@ These are real, functional processes running in the background with **zero UI fe
 - **Does:** Checks `generated_content` for posts with `scheduledAt <= now` and status `scheduled`
 - **Then:** Creates a job in the Job Queue for each due post
 - **Retry:** Up to 3 retries with exponential backoff (2s, 4s, 8s)
-- **Cancel:** `scheduler.cancelJob(jobId)` exists but has no UI button
-- **UI:** Scheduling Queue shows ACTIVE/PAUSED badge + pending count
+- **Cancel:** `scheduler.cancelJob(jobId)` — also exposed via Cancel Job button in Scheduling Queue
+- **UI:** Scheduling Queue shows ACTIVE/PAUSED badge + pending count + **Pause/Resume toggle button**
+- **Toast:** Fires success/failure toast when a scheduled post is published
 
 ### 8.2 Job Queue (`src/services/jobQueue.ts`)
 - **Runs:** Processes 3 concurrent jobs maximum
 - **Handlers registered:** `publish_post`, `schedule_post`, `delete_post`
 - **Priority:** critical → high → medium → low
-- **Retry:** Exponential backoff on failure
+- **Retry:** Exponential backoff on failure — "Retrying… N/M" badge shown in job card + warning toast
 - **Auto-cleanup:** Completed jobs removed from memory after 1 minute
-- **Cancel:** `jobQueue.cancelJob(jobId)` exists but has no UI button
-- **UI:** Scheduling Queue shows slot count (X/3 ACTIVE) + queued/running/completed counts
+- **Cancel:** `jobQueue.cancelJob(jobId)` — exposed via **Cancel Job** button per queued post row
+- **UI:** Scheduling Queue shows 3-slot bar visualization + queued/running/completed counts
+- **Failure:** Permanently failed jobs shown in persistent error card with error message + Dismiss button
 
 ### 8.3 Social Publisher (`src/services/socialPublisher.ts`)
 - **Does:** Sends posts to platform APIs (Instagram, LinkedIn, Twitter, YouTube, Facebook)
@@ -400,37 +412,16 @@ VITE_GOOGLE_CLIENT_SECRET=
 
 These are features that work in code but are **completely invisible to the user**. The user has to read logs to know if the app is doing anything.
 
-### 🔴 Critical — User Has No Idea What's Happening
+> **All Critical and High gaps have been resolved.** See Section 5 for the full list of what was fixed.
+
+### 🟢 Medium — Nice to Have (Remaining)
 
 | Gap | Impact | Fix Needed |
 |---|---|---|
-| Job fails silently (retries exhausted) | User doesn't know post was never published | Toast notification + error card in Scheduling Queue |
-| Retry attempts are invisible | User thinks app is broken or stuck | Show "Retrying... (attempt 2/3)" in job card |
-| Quality Gate Agent runs silently | User doesn't know content was auto-improved | "Improving content quality..." status during generation |
-| Image Art Director Agent runs silently | User doesn't know image briefs are being created | "Creating image briefs..." status during generation |
-| Scheduler fires a post with zero feedback | User has no idea if publish succeeded | Toast: "✓ Published to Instagram" or "✗ Failed to publish" |
-| No pause/cancel buttons anywhere | User can't stop a runaway queue | Add Pause Queue + Cancel Job buttons to Scheduling Queue |
-
-### 🟡 High — Degrades User Confidence
-
-| Gap | Impact | Fix Needed |
-|---|---|---|
-| Form auto-save is silent | User worries data is lost | "Auto-saved" indicator (subtle, bottom of form) |
-| Daily content generation has no ETA | User doesn't know how long to wait | "~12 min remaining" estimate on DailyContentProgress |
-| No toast notification system exists at all | No feedback for any background completion | Implement a global toast/notification component |
-| Scheduler has no pause/resume UI | No way to temporarily halt publishing | Add toggle button in Scheduling Queue header |
-| Job Queue slot visualization missing | User can't see if queue is stressed (3/3 full) | Add 3 slot indicators: ● ● ○ = 2/3 used |
-| Failed days in content generation not shown | User doesn't know day 14 failed to generate | Add red error state to day boxes in DailyContentProgress |
-
-### 🟢 Medium — Nice to Have
-
-| Gap | Impact | Fix Needed |
-|---|---|---|
-| No elapsed time on ProgressTracker | Long waits feel broken | Add "Running for 2m 34s" to each agent |
-| No per-agent error detail | Generic error message on failure | Expandable error section on failed agent cards |
-| Job priority not color-coded in queue | Can't tell critical vs low priority jobs | Add priority badge (🔴 Critical, 🟡 High, etc.) |
-| Weekly Review has no loading state | Stale data looks like fresh data | Add "Last updated X min ago" + refresh button |
-| No connection status for long AI runs | App looks frozen during 10–20 min generation | Add "Connected — AI is working..." heartbeat indicator |
+| Job priority not color-coded in queue | Can't tell critical vs low priority jobs at a glance | Add priority badge (🔴 Critical, 🟡 High, etc.) to job cards in Scheduling Queue |
+| Context-aware generation not surfaced | User doesn't know day N builds on day N-1 | Could mention "Using previous days for context" in DailyContentProgress |
+| Style references not surfaced | User doesn't know starred posts shape generation style | Could mention "Applying your starred style references" in DailyContentProgress |
+| Completed jobs silently removed after 1 min | Disappears without feedback | Could briefly flash a "Completed" badge before removal |
 
 ---
 
@@ -446,4 +437,4 @@ After **every** feature addition or change:
 
 ---
 
-*This document was generated by analyzing the full codebase on 2026-02-22.*
+*This document was originally generated by analyzing the full codebase on 2026-02-22. Last updated 2026-02-23 to reflect UI gap fixes.*
