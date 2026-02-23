@@ -169,29 +169,33 @@ function AppContent({ initialView }: AppContentProps) {
   const [phaseHistory, setPhaseHistory] = useState<Record<string, any[]>>({});
   
   // ─── Stable Callbacks ────────────────────────────────────────────────────
-  const navigateToView = useCallback((newView: FlowStep, updateUrl = true) => {
+  const navigateToView = useCallback((newView: FlowStep, updateUrl = true, overrides?: { brandId?: string; campaignId?: string }) => {
     console.log('🧭 Navigating to:', newView);
     setView(newView);
-    
+
     if (!updateUrl) return;
-    
+
+    // Allow callers to pass IDs directly when state hasn't flushed yet (e.g. right after setState)
+    const effectiveBrandId = overrides?.brandId ?? selectedBrandId;
+    const effectiveCampaignId = overrides?.campaignId ?? currentStrategyId;
+
     // Update URL based on view
     if (newView === 'brand_selection') {
       navigate('/brands');
-    } else if (newView === 'brand_dashboard' && selectedBrandId) {
-      navigate(`/brands/${selectedBrandId}/campaigns`);
-    } else if (newView === 'input' && selectedBrandId && currentStrategyId) {
-      navigate(`/brands/${selectedBrandId}/campaigns/${currentStrategyId}/create`);
-    } else if (newView === 'processing' && selectedBrandId && currentStrategyId) {
-      navigate(`/brands/${selectedBrandId}/campaigns/${currentStrategyId}/processing`);
-    } else if (newView === 'checkpoint' && selectedBrandId && currentStrategyId) {
-      navigate(`/brands/${selectedBrandId}/campaigns/${currentStrategyId}/checkpoint`);
-    } else if (newView === 'roadmap_360' && selectedBrandId && currentStrategyId) {
-      navigate(`/brands/${selectedBrandId}/campaigns/${currentStrategyId}/roadmap`);
-    } else if (newView === 'master_calendar' && selectedBrandId && currentStrategyId) {
-      navigate(`/brands/${selectedBrandId}/campaigns/${currentStrategyId}/calendar`);
-    } else if (newView === 'command_center' && selectedBrandId && currentStrategyId) {
-      navigate(`/brands/${selectedBrandId}/campaigns/${currentStrategyId}/calendar`);
+    } else if (newView === 'brand_dashboard' && effectiveBrandId) {
+      navigate(`/brands/${effectiveBrandId}/campaigns`);
+    } else if (newView === 'input' && effectiveBrandId && effectiveCampaignId) {
+      navigate(`/brands/${effectiveBrandId}/campaigns/${effectiveCampaignId}/create`);
+    } else if (newView === 'processing' && effectiveBrandId && effectiveCampaignId) {
+      navigate(`/brands/${effectiveBrandId}/campaigns/${effectiveCampaignId}/processing`);
+    } else if (newView === 'checkpoint' && effectiveBrandId && effectiveCampaignId) {
+      navigate(`/brands/${effectiveBrandId}/campaigns/${effectiveCampaignId}/checkpoint`);
+    } else if (newView === 'roadmap_360' && effectiveBrandId && effectiveCampaignId) {
+      navigate(`/brands/${effectiveBrandId}/campaigns/${effectiveCampaignId}/roadmap`);
+    } else if (newView === 'master_calendar' && effectiveBrandId && effectiveCampaignId) {
+      navigate(`/brands/${effectiveBrandId}/campaigns/${effectiveCampaignId}/calendar`);
+    } else if (newView === 'command_center' && effectiveBrandId && effectiveCampaignId) {
+      navigate(`/brands/${effectiveBrandId}/campaigns/${effectiveCampaignId}/calendar`);
     }
   }, [navigate, selectedBrandId, currentStrategyId]);
   
@@ -691,8 +695,8 @@ function AppContent({ initialView }: AppContentProps) {
 
           console.log(`✅ ${id} completed successfully`);
 
-          // Wait 2 seconds before next agent to avoid rate limits
-          await sleep(2000);
+          // Wait 5 seconds before next agent to stay within Gemini rate limits
+          await sleep(5000);
         } catch (e: any) {
           console.error(`❌ ${id} failed:`, e);
           updateAgent(id, { status: 'error', error: e.message });
@@ -764,8 +768,8 @@ function AppContent({ initialView }: AppContentProps) {
 
           console.log(`✅ ${id} completed successfully`);
 
-          // Wait 2 seconds before next agent to avoid rate limits
-          await sleep(2000);
+          // Wait 5 seconds before next agent to stay within Gemini rate limits
+          await sleep(5000);
         } catch (e: any) {
           console.error(`❌ ${id} failed:`, e);
           updateAgent(id, { status: 'error', error: e.message });
@@ -2364,7 +2368,7 @@ Please try again or contact support if the issue persists.`);
                 console.log('🎯 Selected brand:', brandName);
                 setSelectedBrandId(brandId);
                 setSelectedBrandName(brandName);
-                navigateToView('brand_dashboard');
+                navigateToView('brand_dashboard', true, { brandId });
               }}
               onCreateNew={() => setShowBrandModal(true)}
             />
@@ -2387,7 +2391,7 @@ Please try again or contact support if the issue persists.`);
                   setSelectedBrandId(newBrand.id);
                   setSelectedBrandName(newBrand.brand_name);
                   setShowBrandModal(false);
-                  navigateToView('brand_dashboard');
+                  navigateToView('brand_dashboard', true, { brandId: newBrand.id });
                 } catch (error: any) {
                   console.error('❌ Failed to create brand:', error);
                   alert(`Failed to create brand: ${error.message}`);
