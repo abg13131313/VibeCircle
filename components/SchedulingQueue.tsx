@@ -26,12 +26,21 @@ const OPTIMAL_TIMES: Record<string, string[]> = {
   Email: ['6:00 AM', '10:00 AM', '2:00 PM'],
 };
 
-const PRIORITY_COLORS: Record<string, { bg: string; text: string; label: string }> = {
-  critical: { bg: '#FEE2E2', text: '#DC2626', label: 'Critical' },
-  high:     { bg: '#FEF3C7', text: '#D97706', label: 'High' },
-  medium:   { bg: '#EDE9FE', text: '#7C3AED', label: 'Medium' },
-  low:      { bg: '#F0FDF4', text: '#16A34A', label: 'Low' },
+const PRIORITY_COLORS: Record<string, { bg: string; text: string; label: string; dot: string }> = {
+  critical: { bg: '#FEE2E2', text: '#DC2626', label: 'Critical', dot: '🔴' },
+  high:     { bg: '#FEF3C7', text: '#D97706', label: 'High',     dot: '🟡' },
+  medium:   { bg: '#EDE9FE', text: '#7C3AED', label: 'Medium',   dot: '🔵' },
+  low:      { bg: '#F0FDF4', text: '#16A34A', label: 'Low',      dot: '🟢' },
 };
+
+/** Infer publish priority from how soon the post is scheduled */
+function inferPriority(scheduledTime: string): string {
+  const msUntil = new Date(scheduledTime).getTime() - Date.now();
+  if (msUntil <= 60 * 60 * 1000)       return 'critical'; // ≤ 1 hour
+  if (msUntil <= 6 * 60 * 60 * 1000)  return 'high';     // ≤ 6 hours
+  if (msUntil <= 24 * 60 * 60 * 1000) return 'medium';   // ≤ 24 hours
+  return 'low';
+}
 
 const SchedulingQueue: React.FC<SchedulingQueueProps> = ({ strategyId, brandName, onBack }) => {
   const [posts, setPosts] = useState<ScheduledPost[]>([]);
@@ -44,6 +53,8 @@ const SchedulingQueue: React.FC<SchedulingQueueProps> = ({ strategyId, brandName
   const [jobQueueStats, setJobQueueStats] = useState(jobQueue.getStats());
   const [failedJobs, setFailedJobs] = useState<Job[]>([]);
   const [retryingJobs, setRetryingJobs] = useState<Record<string, { attempt: number; max: number }>>({});
+  // postId → channel label, for showing a brief "Completed" flash before the job disappears
+  const [recentlyCompletedPosts, setRecentlyCompletedPosts] = useState<Record<string, string>>({});
 
   useEffect(() => {
     const saved = localStorage.getItem(`mm_schedule_${strategyId}`);
@@ -75,7 +86,19 @@ const SchedulingQueue: React.FC<SchedulingQueueProps> = ({ strategyId, brandName
     const handleJobEvent = (event: string, job: Job) => {
       if (event === 'job:completed' && job.type === 'publish_post') {
         const channel = (job.data as any)?.channel || 'social';
+        const postId = (job.data as any)?.postId as string | undefined;
         showToast('success', `Post published to ${channel} successfully`);
+        // Flash "Completed" badge on the post row, then remove after 5s
+        if (postId) {
+          setRecentlyCompletedPosts(prev => ({ ...prev, [postId]: channel }));
+          setTimeout(() => {
+            setRecentlyCompletedPosts(prev => {
+              const next = { ...prev };
+              delete next[postId];
+              return next;
+            });
+          }, 5000);
+        }
       }
       if (event === 'job:failed') {
         const channel = (job.data as any)?.channel || 'platform';
@@ -398,17 +421,31 @@ const SchedulingQueue: React.FC<SchedulingQueueProps> = ({ strategyId, brandName
               const jobsForPost = jobQueue.getJobsByType('publish_post').filter((j: Job) => (j.data as any)?.postId === post.id);
               const activeJob = jobsForPost.find((j: Job) => j.status === 'running' || j.status === 'queued');
               const retryInfo = activeJob ? retryingJobs[activeJob.id] : undefined;
+              // Priority: use active job's priority if present, otherwise infer from scheduled time
+              const priority = activeJob ? activeJob.priority : inferPriority(post.scheduled_time);
+              const priorityStyle = PRIORITY_COLORS[priority];
+              const justCompleted = recentlyCompletedPosts[post.id];
 
               return (
-                <div key={post.id} style={{ display: 'flex', alignItems: 'center', gap: '16px', padding: '16px 20px', borderBottom: i < queuedPosts.length - 1 ? '1px solid #F3F4F6' : 'none' }}>
+                <div key={post.id} style={{ display: 'flex', alignItems: 'center', gap: '16px', padding: '16px 20px', borderBottom: i < queuedPosts.length - 1 ? '1px solid #F3F4F6' : 'none', background: justCompleted ? '#F0FDF4' : 'transparent', transition: 'background 0.5s' }}>
                   <div style={{ width: '4px', height: '50px', borderRadius: '2px', background: CHANNEL_COLORS[post.channel] || '#6B7280' }} />
                   <div style={{ flex: 1 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px', flexWrap: 'wrap' }}>
                       <span style={{ fontSize: '12px', fontWeight: '700', color: CHANNEL_COLORS[post.channel], textTransform: 'uppercase' }}>{post.channel}</span>
                       <span style={{ fontSize: '12px', fontWeight: '600', color: statusColors[post.status], background: statusColors[post.status] + '20', padding: '1px 8px', borderRadius: '10px' }}>{post.status}</span>
+                      {/* Priority badge */}
+                      <span style={{ fontSize: '11px', fontWeight: '700', color: priorityStyle.text, background: priorityStyle.bg, padding: '1px 8px', borderRadius: '10px' }}>
+                        {priorityStyle.dot} {priorityStyle.label}
+                      </span>
                       {retryInfo && (
                         <span style={{ fontSize: '11px', fontWeight: '600', color: '#D97706', background: '#FEF3C7', padding: '1px 8px', borderRadius: '10px' }}>
                           Retrying… {retryInfo.attempt}/{retryInfo.max}
+                        </span>
+                      )}
+                      {/* Brief "Completed" flash */}
+                      {justCompleted && (
+                        <span style={{ fontSize: '11px', fontWeight: '700', color: '#065F46', background: '#D1FAE5', padding: '1px 10px', borderRadius: '10px' }}>
+                          ✅ Completed — published to {justCompleted}
                         </span>
                       )}
                     </div>

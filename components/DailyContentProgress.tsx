@@ -10,6 +10,8 @@ interface DailyContentProgressProps {
   startTime?: Date;
   /** Current background agent status to surface to the user */
   currentAgentStatus?: 'quality_gate' | 'image_briefs' | null;
+  /** True when starred posts are being injected as style references into prompts */
+  hasStarredPosts?: boolean;
 }
 
 function formatETA(ms: number): string {
@@ -29,7 +31,11 @@ export const DailyContentProgress: React.FC<DailyContentProgressProps> = ({
   failedDays = [],
   startTime,
   currentAgentStatus = null,
+  hasStarredPosts = false,
 }) => {
+  // Context-aware generation: whenever we're past day 1 and have completed days,
+  // the AI is using previous days as context (always true by design).
+  const isUsingPreviousDays = currentDay > 1 && completedDays.length > 0;
   const [now, setNow] = useState<Date>(new Date());
 
   // Tick every second to update elapsed/ETA
@@ -85,6 +91,34 @@ export const DailyContentProgress: React.FC<DailyContentProgressProps> = ({
         }}>
           <span style={{ fontSize: '14px' }}>🎨</span>
           <span style={{ fontSize: '13px', fontWeight: '600', color: '#6D28D9' }}>Creating image briefs…</span>
+        </div>
+      )}
+
+      {/* Context-aware generation: always shown from day 2 onward */}
+      {isUsingPreviousDays && (
+        <div style={{
+          display: 'inline-flex', alignItems: 'center', gap: '8px',
+          background: '#F0FDF4', border: '1px solid #BBF7D0',
+          borderRadius: '8px', padding: '6px 14px', marginBottom: '8px'
+        }}>
+          <span style={{ fontSize: '14px' }}>🔗</span>
+          <span style={{ fontSize: '13px', fontWeight: '600', color: '#15803D' }}>
+            Using previous days for context
+          </span>
+        </div>
+      )}
+
+      {/* Style references from starred posts */}
+      {hasStarredPosts && (
+        <div style={{
+          display: 'inline-flex', alignItems: 'center', gap: '8px',
+          background: '#FFF7ED', border: '1px solid #FED7AA',
+          borderRadius: '8px', padding: '6px 14px', marginBottom: '8px'
+        }}>
+          <span style={{ fontSize: '14px' }}>⭐</span>
+          <span style={{ fontSize: '13px', fontWeight: '600', color: '#C2410C' }}>
+            Applying your starred style references
+          </span>
         </div>
       )}
 
