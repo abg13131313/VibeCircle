@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useCallback } from 'react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import type { WeeklyReviewData } from '../types';
 
@@ -71,6 +71,9 @@ const PRIORITY_COLORS: Record<string, string> = { high: '#EF4444', medium: '#F59
 
 const WeeklyReview: React.FC<WeeklyReviewProps> = ({ strategyId, brandName, currentWeek = 4, onBack }) => {
   const [selectedWeek, setSelectedWeek] = useState(currentWeek);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [lastRefreshed, setLastRefreshed] = useState<Date>(new Date());
+  const [isRefreshing, setIsRefreshing] = useState(false);
 
   const reviews = useMemo(() => {
     const r: WeeklyReviewData[] = [];
@@ -78,7 +81,21 @@ const WeeklyReview: React.FC<WeeklyReviewProps> = ({ strategyId, brandName, curr
       r.push(generateReview(w));
     }
     return r;
-  }, [currentWeek]);
+  // refreshKey triggers a re-generation of reviews
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentWeek, refreshKey]);
+
+  const handleRefresh = useCallback(() => {
+    setIsRefreshing(true);
+    // Brief loading state, then refresh
+    setTimeout(() => {
+      setRefreshKey(k => k + 1);
+      setLastRefreshed(new Date());
+      setIsRefreshing(false);
+    }, 600);
+  }, []);
+
+  const minutesSinceRefresh = Math.floor((Date.now() - lastRefreshed.getTime()) / 60000);
 
   const review = reviews.find(r => r.week_number === selectedWeek) || reviews[reviews.length - 1];
 
@@ -97,9 +114,47 @@ const WeeklyReview: React.FC<WeeklyReviewProps> = ({ strategyId, brandName, curr
       {/* Header */}
       <div style={{ marginBottom: '24px' }}>
         <button onClick={onBack} style={{ background: 'none', border: 'none', color: '#6366F1', cursor: 'pointer', fontWeight: '600', marginBottom: '8px', fontSize: '14px' }}>← Back to Command Center</button>
-        <h1 style={{ fontSize: '28px', fontWeight: '800', color: '#111827', margin: 0 }}>Weekly Performance Review</h1>
-        <p style={{ color: '#6B7280', margin: '4px 0 0' }}>{brandName} - AI-powered weekly marketing digest</p>
+        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px' }}>
+          <div>
+            <h1 style={{ fontSize: '28px', fontWeight: '800', color: '#111827', margin: 0 }}>Weekly Performance Review</h1>
+            <p style={{ color: '#6B7280', margin: '4px 0 0' }}>{brandName} - AI-powered weekly marketing digest</p>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+            {/* Last updated label */}
+            <span style={{ fontSize: '12px', color: '#9CA3AF', fontStyle: 'italic' }}>
+              {minutesSinceRefresh === 0 ? 'Updated just now' : `Last updated ${minutesSinceRefresh} min ago`}
+            </span>
+            {/* Refresh button */}
+            <button
+              onClick={handleRefresh}
+              disabled={isRefreshing}
+              style={{
+                display: 'flex', alignItems: 'center', gap: '6px',
+                background: isRefreshing ? '#F3F4F6' : 'white',
+                border: '1.5px solid #E5E7EB',
+                borderRadius: '8px',
+                padding: '7px 14px',
+                fontSize: '13px',
+                fontWeight: '600',
+                color: isRefreshing ? '#9CA3AF' : '#374151',
+                cursor: isRefreshing ? 'not-allowed' : 'pointer',
+              }}
+            >
+              <svg
+                width="13" height="13"
+                viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"
+                style={{ animation: isRefreshing ? 'spin 0.7s linear infinite' : 'none' }}
+              >
+                <polyline points="23 4 23 10 17 10" />
+                <polyline points="1 20 1 14 7 14" />
+                <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
+              </svg>
+              {isRefreshing ? 'Refreshing…' : 'Refresh'}
+            </button>
+          </div>
+        </div>
       </div>
+      <style>{`@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }`}</style>
 
       {/* Week Selector */}
       <div style={{ display: 'flex', gap: '8px', marginBottom: '24px', overflowX: 'auto' }}>
