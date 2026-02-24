@@ -17,7 +17,7 @@ import {
   updateFeedbackMemory,
   cancelToken,
 } from './services/geminiService';
-import { exportToPDF, getPhaseFilename } from './utils/pdfExport';
+import { exportToPDF, getPhaseFilename, exportPhasePDF, exportFullStrategyPDF } from './utils/pdfExport';
 import { DailyContentProgress } from './components/DailyContentProgress';
 import { saveStrategyToLocal } from './utils/localStorage';
 import Content360Dashboard from './components/Content360Dashboard';
@@ -90,10 +90,11 @@ const INITIAL_AGENTS: AgentProgress[] = [
 
 type FlowStep = 'brand_selection' | 'brand_dashboard' | 'input' | 'processing' | 'checkpoint' | 'tone_selection' | 'execution_generation' | 'generatingDaily' | 'content_preview' | 'roadmap_360' | 'master_calendar' | 'command_center' | 'error';
 
-type CommandCenterTab = 'dashboard' | 'calendar' | 'content_editor' | 'analytics' | 'seo' | 'budget' | 'leads' | 'competitors' | 'scheduling' | 'community' | 'weekly_review';
+type CommandCenterTab = 'dashboard' | 'strategy' | 'calendar' | 'content_editor' | 'analytics' | 'seo' | 'budget' | 'leads' | 'competitors' | 'scheduling' | 'community' | 'weekly_review';
 
 const SIDEBAR_ITEMS: { id: CommandCenterTab; label: string; icon: string; section?: string }[] = [
   { id: 'dashboard', label: 'Campaign HQ', icon: '&#127968;', section: 'OVERVIEW' },
+  { id: 'strategy', label: 'Strategy Reports', icon: '&#128202;' },
   { id: 'calendar', label: 'Content Calendar', icon: '&#128197;' },
   { id: 'content_editor', label: 'Content Editor', icon: '&#9998;', section: 'CREATE' },
   { id: 'scheduling', label: 'Scheduling Queue', icon: '&#128340;' },
@@ -1300,12 +1301,34 @@ function AppContent({ initialView }: AppContentProps) {
   }, []);
 
   const handleCheckpointContinue = useCallback(() => {
-    // If a sub-checkpoint is active, submitting it should clear the sub-checkpoint
-    // and then continue with the standard flow (which will re-enter handleCheckpointContinue
-    // via the checkpoint data review). Handled by individual sub-checkpoint handlers below.
-    if (Object.keys(stateRef.current.phase_3_outputs).length > 0) proceedToCompilation();
-    else if (Object.keys(stateRef.current.phase_2_outputs).length > 0) proceedToTactics();
-    else if (Object.keys(stateRef.current.phase_1_outputs).length > 0) proceedToStrategy();
+    // Block progression if any agents produced null output in the current phase
+    const findFailedAgents = (outputs: Record<string, any>): string[] =>
+      Object.entries(outputs)
+        .filter(([, v]) => v === null || v === undefined)
+        .map(([k]) => k);
+
+    if (Object.keys(stateRef.current.phase_3_outputs).length > 0) {
+      const failed = findFailedAgents(stateRef.current.phase_3_outputs);
+      if (failed.length > 0) {
+        showToast('error', `${failed.length} agent(s) failed: ${failed.join(', ')}. Please retry them before proceeding.`);
+        return;
+      }
+      proceedToCompilation();
+    } else if (Object.keys(stateRef.current.phase_2_outputs).length > 0) {
+      const failed = findFailedAgents(stateRef.current.phase_2_outputs);
+      if (failed.length > 0) {
+        showToast('error', `${failed.length} agent(s) failed: ${failed.join(', ')}. Please retry them before proceeding.`);
+        return;
+      }
+      proceedToTactics();
+    } else if (Object.keys(stateRef.current.phase_1_outputs).length > 0) {
+      const failed = findFailedAgents(stateRef.current.phase_1_outputs);
+      if (failed.length > 0) {
+        showToast('error', `${failed.length} agent(s) failed: ${failed.join(', ')}. Please retry them before proceeding.`);
+        return;
+      }
+      proceedToStrategy();
+    }
   }, []);
 
   const handleCheckpointAdjust = useCallback(() => setView('input'), []);
@@ -2378,6 +2401,106 @@ function AppContent({ initialView }: AppContentProps) {
         </div>
       </nav>
 
+      {/* ── Brand / Strategy Context Ribbon ────────────────────────────────── */}
+      {/* Always visible when user is inside a brand/campaign to prevent confusion */}
+      {(selectedBrandName || sharedState.user_input?.brand_name) && view !== 'brand_selection' && (
+        <div style={{
+          background: 'linear-gradient(90deg,#1E1B4B,#312E81)',
+          padding: '7px 24px',
+          display: 'flex',
+          alignItems: 'center',
+          gap: 0,
+          borderBottom: '2px solid #4338CA',
+          fontSize: 12,
+          overflowX: 'auto',
+          whiteSpace: 'nowrap',
+        }}>
+          {/* Brand */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginRight: 20 }}>
+            <div style={{ width: 7, height: 7, borderRadius: '50%', background: '#A5B4FC', flexShrink: 0 }} />
+            <span style={{ color: 'rgba(165,180,252,0.7)', fontWeight: 600 }}>Brand:</span>
+            <span style={{ color: 'white', fontWeight: 800 }}>
+              {selectedBrandName || sharedState.user_input?.brand_name}
+            </span>
+          </div>
+
+          {/* Divider */}
+          <div style={{ width: 1, height: 16, background: 'rgba(99,102,241,0.4)', marginRight: 20 }} />
+
+          {/* Campaign / Strategy */}
+          {(sharedState.user_input?.campaign_name || sharedState.user_input?.product?.name) && (
+            <>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginRight: 20 }}>
+                <span style={{ color: 'rgba(165,180,252,0.7)', fontWeight: 600 }}>Campaign:</span>
+                <span style={{ color: 'white', fontWeight: 700 }}>
+                  {sharedState.user_input?.campaign_name || sharedState.user_input?.product?.name}
+                </span>
+              </div>
+              <div style={{ width: 1, height: 16, background: 'rgba(99,102,241,0.4)', marginRight: 20 }} />
+            </>
+          )}
+
+          {/* Current Phase */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginRight: 20 }}>
+            <span style={{ color: 'rgba(165,180,252,0.7)', fontWeight: 600 }}>Stage:</span>
+            <span style={{ color: '#A5B4FC', fontWeight: 700 }}>
+              {view === 'input' && 'Intake Form'}
+              {view === 'processing' && `Running Agents (${agents.filter(a => a.status === 'running').length} active)`}
+              {view === 'checkpoint' && `Phase Review — ${currentPhase === 'phase1' ? 'Research' : currentPhase === 'phase2' ? 'Strategy' : 'Execution'}`}
+              {view === 'tone_selection' && 'Brand Tone Selection'}
+              {view === 'execution_generation' && 'Content Generation'}
+              {view === 'generatingDaily' && 'Daily Content Generation'}
+              {view === 'command_center' && 'Marketing Command Center'}
+              {view === 'roadmap_360' && '360° Strategy Roadmap'}
+              {view === 'brand_dashboard' && 'Campaign Dashboard'}
+            </span>
+          </div>
+
+          {/* Objective */}
+          {sharedState.user_input?.desired_outcome && (
+            <>
+              <div style={{ width: 1, height: 16, background: 'rgba(99,102,241,0.4)', marginRight: 20 }} />
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <span style={{ color: 'rgba(165,180,252,0.7)', fontWeight: 600 }}>Goal:</span>
+                <span style={{ color: '#C7D2FE', fontWeight: 600, maxWidth: 300, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {sharedState.user_input.desired_outcome}
+                </span>
+              </div>
+            </>
+          )}
+
+          {/* PDF download for completed phases */}
+          {(view === 'checkpoint' || view === 'command_center') && (sharedState.phase_1_outputs || sharedState.phase_2_outputs) && (
+            <button
+              onClick={() => {
+                exportFullStrategyPDF(
+                  sharedState,
+                  selectedBrandName || sharedState.user_input?.brand_name || 'Brand',
+                  sharedState.user_input?.campaign_name || sharedState.user_input?.product?.name || '',
+                );
+              }}
+              style={{
+                marginLeft: 'auto',
+                background: 'rgba(16,185,129,0.15)',
+                border: '1px solid rgba(16,185,129,0.4)',
+                color: '#10B981',
+                padding: '4px 12px',
+                borderRadius: 8,
+                cursor: 'pointer',
+                fontSize: 11,
+                fontWeight: 700,
+                display: 'flex',
+                alignItems: 'center',
+                gap: 5,
+                flexShrink: 0,
+              }}
+            >
+              📥 Download Strategy PDF
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Phase Navigator Bar - always visible when in a campaign */}
       {showPhaseNavigator && (
         <PhaseNavigator
@@ -2635,31 +2758,96 @@ function AppContent({ initialView }: AppContentProps) {
 
         {view === 'processing' && (
           <div className="space-y-8">
-            <div className="text-center space-y-3">
-              <h2 className="text-3xl font-bold text-slate-900">Building Your Strategy</h2>
-              {sharedState.user_input && (
-                <div className="inline-flex items-center gap-2 bg-indigo-50 border border-indigo-200 rounded-full px-4 py-1.5">
-                  <span className="w-2 h-2 rounded-full bg-indigo-500 animate-pulse inline-block"></span>
-                  <span className="text-indigo-700 font-semibold text-sm">
-                    Analyzing: {sharedState.user_input.brand_name || sharedState.user_input.product?.name || 'Your Brand'}
-                  </span>
+            {/* ── Processing Header ─────────────────────────────────────── */}
+            <div style={{
+              background: 'linear-gradient(135deg,#1E1B4B,#312E81)',
+              borderRadius: 20,
+              padding: '28px 32px',
+              color: 'white',
+              boxShadow: '0 8px 32px rgba(49,46,129,0.3)',
+            }}>
+              <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap' }}>
+                <div>
+                  <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: 2, textTransform: 'uppercase', color: '#A5B4FC', marginBottom: 6 }}>
+                    AI Agent Network Active
+                  </div>
+                  <div style={{ fontSize: 22, fontWeight: 900, marginBottom: 4 }}>
+                    Building Strategy for{' '}
+                    <span style={{ color: '#A5B4FC' }}>
+                      {sharedState.user_input?.brand_name || sharedState.user_input?.product?.name || 'Your Brand'}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: 13, color: 'rgba(165,180,252,0.75)', marginBottom: 12 }}>
+                    {agents.filter(a => a.status === 'running').length > 0
+                      ? `${agents.filter(a => a.status === 'running').length} agent(s) currently working — please wait`
+                      : agents.filter(a => a.status === 'error').length > 0
+                      ? `${agents.filter(a => a.status === 'error').length} agent(s) failed — retry required before proceeding`
+                      : 'Preparing agents…'}
+                  </div>
+                  {/* Live agent status */}
+                  <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                    {[
+                      { label: 'Running', count: agents.filter(a => a.status === 'running').length, color: '#6366F1', bg: 'rgba(99,102,241,0.2)' },
+                      { label: 'Completed', count: agents.filter(a => a.status === 'completed').length, color: '#10B981', bg: 'rgba(16,185,129,0.2)' },
+                      { label: 'Failed', count: agents.filter(a => a.status === 'error').length, color: '#EF4444', bg: 'rgba(239,68,68,0.2)' },
+                      { label: 'Queued', count: agents.filter(a => a.status === 'pending' || a.status === 'idle').length, color: '#94A3B8', bg: 'rgba(148,163,184,0.15)' },
+                    ].map(({ label, count, color, bg }) => (
+                      <div key={label} style={{
+                        background: bg, border: `1px solid ${color}44`,
+                        padding: '5px 12px', borderRadius: 20,
+                        display: 'flex', alignItems: 'center', gap: 6,
+                      }}>
+                        <span style={{ fontSize: 15, fontWeight: 900, color }}>{count}</span>
+                        <span style={{ fontSize: 11, color: 'rgba(255,255,255,0.6)', fontWeight: 600 }}>{label}</span>
+                      </div>
+                    ))}
+                  </div>
                 </div>
-              )}
-              <p className="text-slate-500 text-sm">
-                {sharedState.user_input
-                  ? `Running ${agents.length} specialized AI agents — this may take a few minutes`
-                  : 'Initializing agent network...'}
-              </p>
-              {orchestrationRunningRef.current && (
-                <button
-                  onClick={() => {
-                    cancelCurrentAnalysis();
-                    navigateToView('brand_dashboard');
-                  }}
-                  className="text-sm text-slate-500 hover:text-red-600 border border-slate-300 hover:border-red-400 px-4 py-1.5 rounded-full transition-colors"
-                >
-                  Stop Analysis
-                </button>
+                {orchestrationRunningRef.current && (
+                  <button
+                    onClick={() => {
+                      cancelCurrentAnalysis();
+                      navigateToView('brand_dashboard');
+                    }}
+                    style={{
+                      background: 'rgba(239,68,68,0.15)',
+                      border: '1px solid rgba(239,68,68,0.4)',
+                      color: '#FCA5A5',
+                      padding: '8px 16px',
+                      borderRadius: 10,
+                      cursor: 'pointer',
+                      fontSize: 13,
+                      fontWeight: 700,
+                      flexShrink: 0,
+                    }}
+                  >
+                    Stop Analysis
+                  </button>
+                )}
+              </div>
+
+              {/* Failed agents warning */}
+              {agents.filter(a => a.status === 'error').length > 0 && !orchestrationRunningRef.current && (
+                <div style={{
+                  marginTop: 16,
+                  background: 'rgba(239,68,68,0.15)',
+                  border: '1px solid rgba(239,68,68,0.4)',
+                  borderRadius: 10,
+                  padding: '10px 14px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 10,
+                }}>
+                  <span style={{ fontSize: 18 }}>⚠️</span>
+                  <div>
+                    <div style={{ fontSize: 13, fontWeight: 800, color: '#FCA5A5' }}>
+                      {agents.filter(a => a.status === 'error').length} agent(s) failed
+                    </div>
+                    <div style={{ fontSize: 12, color: 'rgba(252,165,165,0.8)', marginTop: 2 }}>
+                      Failed agents: {agents.filter(a => a.status === 'error').map(a => a.name).join(', ')}. You must retry them before proceeding to the next phase.
+                    </div>
+                  </div>
+                </div>
               )}
             </div>
             <ProgressTracker
@@ -2846,32 +3034,98 @@ function AppContent({ initialView }: AppContentProps) {
           }
 
           // Default: Standard phase data review checkpoint
+          const phaseKey = currentPhase as 'phase1' | 'phase2' | 'phase3';
+          const phaseDataForCheckpoint =
+            currentPhase === 'phase1' ? sharedState.phase_1_outputs :
+            currentPhase === 'phase2' ? sharedState.phase_2_outputs :
+            sharedState.phase_3_outputs;
+          const brandNameForPDF = selectedBrandName || sharedState.user_input?.brand_name || 'Brand';
+          const campaignNameForPDF = sharedState.user_input?.campaign_name || sharedState.user_input?.product?.name || '';
+          const failedAgentCount = Object.values(phaseDataForCheckpoint || {}).filter(v => v === null).length;
+
           return (
-            <PhaseCheckpoint
-              phaseNumber={currentPhase === 'phase1' ? 1 : currentPhase === 'phase2' ? 2 : 3}
-              phaseData={
-                currentPhase === 'phase1' ? sharedState.phase_1_outputs :
-                currentPhase === 'phase2' ? sharedState.phase_2_outputs :
-                sharedState.phase_3_outputs
-              }
-              onContinue={handleCheckpointContinue}
-              onAdjust={handleCheckpointAdjust}
-              onRetryAgent={retryAgent}
-              onRestartPhase={() => {
-                const phaseId = currentPhase === 'phase1' ? 'phase1' : currentPhase === 'phase2' ? 'phase2' : 'phase3';
-                handlePhaseRestart(phaseId);
-              }}
-              onNavigateToPhase={(phaseNum) => navigateToPhase(`phase${phaseNum}`)}
-              completedPhases={(() => {
-                const completed: number[] = [];
-                if (Object.keys(sharedState.phase_1_outputs || {}).length > 0) completed.push(1);
-                if (Object.keys(sharedState.phase_2_outputs || {}).length > 0) completed.push(2);
-                if (Object.keys(sharedState.phase_3_outputs || {}).length > 0) completed.push(3);
-                return completed;
-              })()}
-              renderedHtml={sharedState.rendered_html ? DOMPurify.sanitize(sharedState.rendered_html) : undefined}
-              onExportPDF={sharedState.rendered_html ? () => exportToPDF(sharedState.rendered_html || '', getPhaseFilename(currentPhase)) : undefined}
-            />
+            <div>
+              {/* Phase PDF download bar */}
+              <div style={{
+                background: 'white',
+                border: '2px solid #E5E7EB',
+                borderRadius: 16,
+                padding: '14px 20px',
+                marginBottom: 16,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: 12,
+                boxShadow: '0 2px 8px rgba(0,0,0,0.06)',
+              }}>
+                <div>
+                  <div style={{ fontSize: 15, fontWeight: 800, color: '#111827' }}>
+                    {currentPhase === 'phase1' ? '🔍 Phase 1: Market Research Complete' :
+                     currentPhase === 'phase2' ? '♟️ Phase 2: Strategy Synthesis Complete' :
+                     '🚀 Phase 3: Execution Planning Complete'}
+                  </div>
+                  <div style={{ fontSize: 12, color: '#6B7280', marginTop: 2 }}>
+                    {brandNameForPDF}{campaignNameForPDF ? ` · ${campaignNameForPDF}` : ''}
+                    {failedAgentCount > 0 && (
+                      <span style={{ color: '#EF4444', fontWeight: 700, marginLeft: 8 }}>
+                        ⚠️ {failedAgentCount} agent(s) failed — retry required
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                  <button
+                    onClick={() => exportPhasePDF(phaseKey, phaseDataForCheckpoint || {}, brandNameForPDF, campaignNameForPDF)}
+                    style={{
+                      background: 'linear-gradient(135deg,#6366F1,#4F46E5)',
+                      color: 'white', padding: '8px 16px',
+                      border: 'none', borderRadius: 10,
+                      cursor: 'pointer', fontSize: 13, fontWeight: 700,
+                      display: 'flex', alignItems: 'center', gap: 6,
+                      boxShadow: '0 2px 8px rgba(99,102,241,0.35)',
+                    }}
+                  >
+                    📥 Download Phase PDF
+                  </button>
+                  <button
+                    onClick={() => exportFullStrategyPDF(sharedState, brandNameForPDF, campaignNameForPDF)}
+                    style={{
+                      background: 'linear-gradient(135deg,#10B981,#059669)',
+                      color: 'white', padding: '8px 16px',
+                      border: 'none', borderRadius: 10,
+                      cursor: 'pointer', fontSize: 13, fontWeight: 700,
+                      display: 'flex', alignItems: 'center', gap: 6,
+                      boxShadow: '0 2px 8px rgba(16,185,129,0.3)',
+                    }}
+                  >
+                    📋 Full Strategy PDF
+                  </button>
+                </div>
+              </div>
+
+              <PhaseCheckpoint
+                phaseNumber={currentPhase === 'phase1' ? 1 : currentPhase === 'phase2' ? 2 : 3}
+                phaseData={phaseDataForCheckpoint}
+                onContinue={handleCheckpointContinue}
+                onAdjust={handleCheckpointAdjust}
+                onRetryAgent={retryAgent}
+                onRestartPhase={() => {
+                  const phaseId = currentPhase === 'phase1' ? 'phase1' : currentPhase === 'phase2' ? 'phase2' : 'phase3';
+                  handlePhaseRestart(phaseId);
+                }}
+                onNavigateToPhase={(phaseNum) => navigateToPhase(`phase${phaseNum}`)}
+                completedPhases={(() => {
+                  const completed: number[] = [];
+                  if (Object.keys(sharedState.phase_1_outputs || {}).length > 0) completed.push(1);
+                  if (Object.keys(sharedState.phase_2_outputs || {}).length > 0) completed.push(2);
+                  if (Object.keys(sharedState.phase_3_outputs || {}).length > 0) completed.push(3);
+                  return completed;
+                })()}
+                renderedHtml={sharedState.rendered_html ? DOMPurify.sanitize(sharedState.rendered_html) : undefined}
+                onExportPDF={sharedState.rendered_html ? () => exportToPDF(sharedState.rendered_html || '', getPhaseFilename(currentPhase)) : undefined}
+              />
+            </div>
           );
         })()}
 
@@ -3021,11 +3275,37 @@ function AppContent({ initialView }: AppContentProps) {
               width: '240px', minWidth: '240px', background: '#111827', padding: '20px 0',
               display: 'flex', flexDirection: 'column', overflowY: 'auto', position: 'sticky', top: '72px', height: 'calc(100vh - 72px)'
             }}>
-              <div style={{ padding: '0 16px 20px', borderBottom: '1px solid #1F2937' }}>
-                <div style={{ fontSize: '11px', fontWeight: '800', color: '#6366F1', letterSpacing: '1.5px', marginBottom: '4px' }}>COMMAND CENTER</div>
-                <div style={{ fontSize: '14px', fontWeight: '700', color: 'white', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {/* Brand + Strategy Identity */}
+              <div style={{ padding: '0 16px 16px', borderBottom: '1px solid #1F2937' }}>
+                <div style={{ fontSize: '10px', fontWeight: '800', color: '#6366F1', letterSpacing: '1.5px', marginBottom: '6px', textTransform: 'uppercase' }}>
+                  Marketing Command Center
+                </div>
+                <div style={{ fontSize: '15px', fontWeight: '900', color: 'white', marginBottom: '2px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {selectedBrandName || sharedState.user_input?.brand_name || 'Campaign'}
                 </div>
+                {(sharedState.user_input?.campaign_name || sharedState.user_input?.product?.name) && (
+                  <div style={{ fontSize: '11px', color: '#6B7280', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', marginBottom: '6px' }}>
+                    {sharedState.user_input?.campaign_name || sharedState.user_input?.product?.name}
+                  </div>
+                )}
+                {/* PDF Download button in sidebar */}
+                <button
+                  onClick={() => exportFullStrategyPDF(
+                    sharedState,
+                    selectedBrandName || sharedState.user_input?.brand_name || 'Brand',
+                    sharedState.user_input?.campaign_name || sharedState.user_input?.product?.name || '',
+                  )}
+                  style={{
+                    width: '100%', marginTop: '8px',
+                    background: 'linear-gradient(135deg,#10B981,#059669)',
+                    color: 'white', padding: '7px 10px',
+                    border: 'none', borderRadius: 8,
+                    cursor: 'pointer', fontSize: 11, fontWeight: 700,
+                    display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5,
+                  }}
+                >
+                  📥 Download Strategy PDF
+                </button>
               </div>
 
               <div style={{ flex: 1, padding: '8px 8px' }}>
@@ -3074,12 +3354,46 @@ function AppContent({ initialView }: AppContentProps) {
               {/* Dashboard / Campaign HQ */}
               {commandCenterTab === 'dashboard' && (
                 <div style={{ padding: '24px', maxWidth: '1400px', margin: '0 auto' }}>
-                  <h1 style={{ fontSize: '28px', fontWeight: '800', color: '#111827', marginBottom: '4px' }}>
-                    Campaign HQ
-                  </h1>
-                  <p style={{ color: '#6B7280', marginBottom: '24px' }}>
-                    {selectedBrandName || sharedState.user_input?.brand_name} - Your marketing command center
-                  </p>
+                  {/* Brand Identity Header */}
+                  <div style={{
+                    background: 'linear-gradient(135deg,#1E1B4B,#4C1D95)',
+                    borderRadius: 16, padding: '20px 24px', marginBottom: 24,
+                    display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12,
+                  }}>
+                    <div>
+                      <div style={{ fontSize: 11, color: '#A5B4FC', fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', marginBottom: 4 }}>
+                        Brand Strategy — Active
+                      </div>
+                      <div style={{ fontSize: 22, fontWeight: 900, color: 'white', marginBottom: 2 }}>
+                        {selectedBrandName || sharedState.user_input?.brand_name || 'Brand'}
+                      </div>
+                      {(sharedState.user_input?.campaign_name || sharedState.user_input?.product?.name) && (
+                        <div style={{ fontSize: 13, color: 'rgba(165,180,252,0.8)' }}>
+                          Campaign: {sharedState.user_input?.campaign_name || sharedState.user_input?.product?.name}
+                        </div>
+                      )}
+                      {sharedState.user_input?.desired_outcome && (
+                        <div style={{ fontSize: 12, color: 'rgba(165,180,252,0.6)', marginTop: 4, maxWidth: 500 }}>
+                          Goal: {sharedState.user_input.desired_outcome}
+                        </div>
+                      )}
+                    </div>
+                    <button
+                      onClick={() => exportFullStrategyPDF(
+                        sharedState,
+                        selectedBrandName || sharedState.user_input?.brand_name || 'Brand',
+                        sharedState.user_input?.campaign_name || sharedState.user_input?.product?.name || '',
+                      )}
+                      style={{
+                        background: 'rgba(16,185,129,0.2)', border: '1px solid rgba(16,185,129,0.5)',
+                        color: '#10B981', padding: '10px 18px', borderRadius: 10,
+                        cursor: 'pointer', fontSize: 13, fontWeight: 700,
+                        display: 'flex', alignItems: 'center', gap: 6,
+                      }}
+                    >
+                      📥 Download Full Strategy PDF
+                    </button>
+                  </div>
 
                   {/* Quick Stats */}
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px', marginBottom: '24px' }}>
@@ -3129,6 +3443,56 @@ function AppContent({ initialView }: AppContentProps) {
                   {sharedState.content_360_roadmap && (
                     <PhaseReports sharedState={sharedState} onRestartPhase={(phaseNum) => handlePhaseRestart(`phase${phaseNum}`)} />
                   )}
+
+                  {/* Quick strategy access buttons */}
+                  {(Object.keys(sharedState.phase_1_outputs || {}).length > 0 || Object.keys(sharedState.phase_2_outputs || {}).length > 0) && (
+                    <div style={{ marginTop: 24 }}>
+                      <h3 style={{ fontSize: 16, fontWeight: 700, color: '#111827', marginBottom: 12 }}>Strategy Reports</h3>
+                      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                        <button
+                          onClick={() => setCommandCenterTab('strategy')}
+                          style={{
+                            background: 'linear-gradient(135deg,#6366F1,#4F46E5)',
+                            color: 'white', padding: '10px 18px',
+                            border: 'none', borderRadius: 10,
+                            cursor: 'pointer', fontSize: 13, fontWeight: 700,
+                            display: 'flex', alignItems: 'center', gap: 6,
+                          }}
+                        >
+                          📊 View Full Strategy Reports
+                        </button>
+                        <button
+                          onClick={() => exportFullStrategyPDF(
+                            sharedState,
+                            selectedBrandName || sharedState.user_input?.brand_name || 'Brand',
+                            sharedState.user_input?.campaign_name || sharedState.user_input?.product?.name || '',
+                          )}
+                          style={{
+                            background: 'linear-gradient(135deg,#10B981,#059669)',
+                            color: 'white', padding: '10px 18px',
+                            border: 'none', borderRadius: 10,
+                            cursor: 'pointer', fontSize: 13, fontWeight: 700,
+                            display: 'flex', alignItems: 'center', gap: 6,
+                          }}
+                        >
+                          📥 Download Full Strategy PDF
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Strategy Reports Tab */}
+              {commandCenterTab === 'strategy' && (
+                <div style={{ padding: '24px' }}>
+                  <StrategyDisplay
+                    plan={sharedState.final_plan}
+                    execution={sharedState.execution_layer}
+                    sharedState={sharedState}
+                    brandName={selectedBrandName || sharedState.user_input?.brand_name || 'Brand'}
+                    campaignName={sharedState.user_input?.campaign_name || sharedState.user_input?.product?.name || ''}
+                  />
                 </div>
               )}
 
