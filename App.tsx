@@ -63,7 +63,7 @@ import CompetitorMonitor from './components/CompetitorMonitor';
 import SchedulingQueue from './components/SchedulingQueue';
 import CommunityHub from './components/CommunityHub';
 import WeeklyReview from './components/WeeklyReview';
-import ToastNotification from './components/ToastNotification';
+import ToastNotification, { showToast } from './components/ToastNotification';
 
 const INITIAL_AGENTS: AgentProgress[] = [
   { id: AgentID.ORCHESTRATOR, name: 'Orchestrator', phase: 0, status: 'idle' },
@@ -168,6 +168,12 @@ function AppContent({ initialView }: AppContentProps) {
   const [showIntakeFormModal, setShowIntakeFormModal] = useState(false);
   const [phaseVersions, setPhaseVersions] = useState<Record<string, number>>({});
   const [phaseHistory, setPhaseHistory] = useState<Record<string, any[]>>({});
+
+  // ─── Generation Status (real-time AI progress feedback) ───────────────────
+  const [generationStatus, setGenerationStatus] = useState<{
+    message: string;
+    type: 'info' | 'warning' | 'error';
+  } | null>(null);
   
   // ─── Stable Callbacks ────────────────────────────────────────────────────
   const navigateToView = useCallback((newView: FlowStep, updateUrl = true, overrides?: { brandId?: string; campaignId?: string }) => {
@@ -313,6 +319,23 @@ function AppContent({ initialView }: AppContentProps) {
     };
     
     checkConnection();
+  }, []);
+
+  // ─── Generation Status Event Listener ────────────────────────────────────
+  // Listens for real-time status updates from geminiService and shows them.
+  useEffect(() => {
+    const handleGenerationStatus = (e: Event) => {
+      const { message, type } = (e as CustomEvent).detail as {
+        message: string;
+        type: 'info' | 'warning' | 'error';
+      };
+      setGenerationStatus({ message, type });
+      if (type === 'warning' || type === 'error') {
+        showToast(type, message);
+      }
+    };
+    window.addEventListener('app:generation-status', handleGenerationStatus);
+    return () => window.removeEventListener('app:generation-status', handleGenerationStatus);
   }, []);
 
   // ─── Shared Strategy State & Ref ─────────────────────────────────────────
@@ -1069,14 +1092,19 @@ function AppContent({ initialView }: AppContentProps) {
 
     // CRITICAL: Verify strategyId exists before proceeding
     if (!currentStrategyId) {
-      const errorMsg = '❌ Cannot generate content: No active strategy ID. Please ensure a campaign is loaded.';
+      const errorMsg = 'Cannot generate content: No active strategy ID. Please ensure a campaign is loaded.';
       console.error('[TERMINAL]', errorMsg);
-      alert(errorMsg);
+      showToast('error', errorMsg);
       return;
     }
 
+    // Signal generation has started
+    setGenerationStatus({ message: `Preparing ${channelType} content generation...`, type: 'info' });
+    showToast('info', `Generating ${channelType} content — this may take a moment`);
+
     try {
       // STEP 1: Fetch latest strategy context from database (SOURCE OF TRUTH)
+      setGenerationStatus({ message: 'Fetching strategy from database...', type: 'info' });
       console.log('[TERMINAL] 📥 Fetching latest strategy context from database...');
       const dbContext = await fetchStrategyContext(currentStrategyId);
       
@@ -1100,6 +1128,7 @@ function AppContent({ initialView }: AppContentProps) {
       } = await import('./services/geminiService');
 
       // STEP 2: Build strategy context FROM DATABASE ONLY (not from in-memory state)
+      setGenerationStatus({ message: 'Building content strategy context...', type: 'info' });
       console.log('[TERMINAL] 🏗️ Building strategy context from DB fields...');
       const strategy = {
         // User intake (critical for private domains / non-public info)
@@ -1137,6 +1166,8 @@ function AppContent({ initialView }: AppContentProps) {
 
       // Route to appropriate generator based on channel
       const channelLower = channelType.toLowerCase();
+
+      setGenerationStatus({ message: `Sending ${channelType} content request to AI (via secure backend)...`, type: 'info' });
 
       if (channelLower.includes('instagram')) {
         console.log('📷 Generating Instagram content...');
@@ -1196,6 +1227,7 @@ function AppContent({ initialView }: AppContentProps) {
       }));
       
       // Save to Supabase generated_content table
+      setGenerationStatus({ message: 'Saving content to database...', type: 'info' });
       if (currentStrategyId && selectedBrandId) {
         console.log('[TERMINAL] 💾 Saving generated content to Supabase...');
         console.log('[TERMINAL] 📌 Channel ID:', channelId);
@@ -1230,37 +1262,22 @@ function AppContent({ initialView }: AppContentProps) {
         }
       }
 
-      // Show success message with preview
+      // Show success notification
       console.log('[TERMINAL] ✅ Content generation complete');
-      alert(`✅ ${channelType} content generated successfully!
-
-Preview:
-${JSON.stringify(generatedContent, null, 2).substring(0, 500)}...
-
-Full content is now available in the dashboard.`);
+      setGenerationStatus(null);
+      showToast('success', `${channelType} content generated successfully!`);
 
     } catch (error: any) {
       console.error('[TERMINAL] ❌ Error generating channel content:', error);
-      
+      setGenerationStatus(null);
+
       // Check if error is from DB fetch
       if (error.message && error.message.includes('Strategy not found')) {
-        alert(`❌ Cannot generate content: Strategy not found in database.
-
-The campaign may have been deleted or is not accessible. Please reload the page or select a different campaign.`);
+        showToast('error', 'Strategy not found — the campaign may have been deleted. Please reload or select a different campaign.');
       } else if (error.message && (error.message.includes('fetch') || error.message.includes('network'))) {
-        alert(`❌ Cannot generate content: Unable to fetch latest strategy from database.
-
-Database connection issue detected. The generated content may be incomplete or use stale data.
-
-Error: ${error.message}
-
-Please check your internet connection and try again.`);
+        showToast('error', `Network error while generating ${channelType} content. Check your connection and try again.`);
       } else {
-        alert(`❌ Failed to generate ${channelType} content.
-
-Error: ${error.message || error}
-
-Please try again or contact support if the issue persists.`);
+        showToast('error', `Failed to generate ${channelType} content: ${error.message || 'Unknown error'}`);
       }
     }
   };
@@ -2239,6 +2256,56 @@ Please try again or contact support if the issue persists.`);
   // ─── Render ───────────────────────────────────────────────────────────────
   return (
     <div className="min-h-screen bg-slate-50 pb-12">
+      {/* Generation status banner — shows real-time AI progress to the user */}
+      {generationStatus && (
+        <div style={{
+          position: 'fixed',
+          bottom: '80px',
+          left: '50%',
+          transform: 'translateX(-50%)',
+          zIndex: 9998,
+          display: 'flex',
+          alignItems: 'center',
+          gap: '10px',
+          background: generationStatus.type === 'warning' ? '#FFFBEB'
+            : generationStatus.type === 'error' ? '#FEF2F2'
+            : '#EFF6FF',
+          border: `1.5px solid ${
+            generationStatus.type === 'warning' ? '#FCD34D'
+            : generationStatus.type === 'error' ? '#FCA5A5'
+            : '#93C5FD'
+          }`,
+          borderRadius: '10px',
+          padding: '10px 18px',
+          boxShadow: '0 4px 20px rgba(0,0,0,0.12)',
+          maxWidth: '480px',
+          whiteSpace: 'nowrap',
+        }}>
+          {/* Spinner for in-progress states */}
+          {generationStatus.type === 'info' && (
+            <svg
+              style={{ width: 18, height: 18, animation: 'spin 1s linear infinite', flexShrink: 0 }}
+              viewBox="0 0 24 24" fill="none"
+            >
+              <circle cx="12" cy="12" r="10" stroke="#93C5FD" strokeWidth="3" />
+              <path d="M12 2 A10 10 0 0 1 22 12" stroke="#2563EB" strokeWidth="3" strokeLinecap="round" />
+              <style>{`@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }`}</style>
+            </svg>
+          )}
+          {generationStatus.type === 'warning' && (
+            <span style={{ color: '#D97706', fontWeight: 800, fontSize: 15, flexShrink: 0 }}>!</span>
+          )}
+          <span style={{
+            fontSize: '13px',
+            fontWeight: 600,
+            color: generationStatus.type === 'warning' ? '#92400E'
+              : generationStatus.type === 'error' ? '#991B1B'
+              : '#1E40AF',
+          }}>
+            {generationStatus.message}
+          </span>
+        </div>
+      )}
       <nav className="bg-white border-b border-slate-200 px-8 py-4 sticky top-0 z-[100] shadow-sm">
         <div className="max-w-7xl mx-auto flex items-center justify-between">
           <div

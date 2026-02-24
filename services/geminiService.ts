@@ -18,9 +18,46 @@ import {
 } from "../shared/constants";
 
 /**
- * Retrieve the Gemini API key.
- * In production this MUST be routed through the backend API (see secureGeminiService.ts).
- * The VITE_ prefixed key is accepted ONLY during local development.
+ * Emit a generation status event so the UI can show real-time progress.
+ * App.tsx listens for 'app:generation-status' to update the status banner.
+ */
+export function emitGenerationStatus(message: string, type: 'info' | 'warning' | 'error' = 'info') {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('app:generation-status', { detail: { message, type } }));
+  }
+}
+
+/**
+ * Call the secure backend Gemini proxy instead of hitting the API directly.
+ * The API key NEVER leaves the server — only prompts travel over the wire.
+ */
+async function callGeminiBackend(
+  prompt: string,
+  systemInstruction: string,
+  model: string = 'gemini-2.0-flash',
+  responseMimeType: string = 'application/json'
+): Promise<{ text: string }> {
+  const response = await fetch('/api/generate-content', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ prompt, systemInstruction, model, responseMimeType }),
+  });
+
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({ error: `HTTP ${response.status}` }));
+    const error: any = new Error(err.error || `Backend API call failed (${response.status})`);
+    error.status = response.status;
+    throw error;
+  }
+
+  const data = await response.json();
+  return { text: data.text || '' };
+}
+
+/**
+ * @deprecated The Gemini API key must NOT be exposed to the browser.
+ * All content generation now routes through /api/generate-content (callGeminiBackend).
+ * This function is kept only for legacy orchestration agents that haven't been migrated yet.
  */
 function getApiKey(): string {
   const key = import.meta.env.VITE_GEMINI_API_KEY;
@@ -33,8 +70,9 @@ function getApiKey(): string {
   }
   if (import.meta.env.MODE === 'production') {
     logger.warn(
-      'WARNING: Gemini API key is being used directly in the frontend in production. ' +
-      'This is a security risk. Migrate all AI calls to the backend API (/api/generate-agent).'
+      'SECURITY WARNING: Gemini API key exposed in browser bundle. ' +
+      'All platform content generators have been migrated to /api/generate-content. ' +
+      'Remaining legacy orchestration calls should be migrated to /api/generate-agent.'
     );
   }
   return key;
@@ -322,9 +360,11 @@ async function withRetry<T>(fn: () => Promise<T>, maxRetries = 5): Promise<T> {
         const baseMs = is429 ? 15000 : 3000;
         const backoffTime = Math.min(baseMs * Math.pow(2, i) + Math.random() * 5000, 120000);
         const waitSec = Math.round(backoffTime / 1000);
-        console.warn(
-          `[Gemini] Attempt ${i + 1}/${maxRetries} failed${is429 ? ' (rate-limited)' : ''} — retrying in ${waitSec}s`
-        );
+        const retryMsg = is429
+          ? `Rate limited — retrying in ${waitSec}s... (attempt ${i + 1}/${maxRetries})`
+          : `Temporary error — retrying in ${waitSec}s... (attempt ${i + 1}/${maxRetries})`;
+        console.warn(`[Gemini] Attempt ${i + 1}/${maxRetries} failed${is429 ? ' (rate-limited)' : ''} — retrying in ${waitSec}s`);
+        emitGenerationStatus(retryMsg, is429 ? 'warning' : 'info');
         // Sleep in 500ms chunks so cancellation is detected promptly
         const chunkMs = 500;
         let elapsed = 0;
@@ -2354,13 +2394,12 @@ const isDuplicateHook = (newHook: string, usedHooks: string[]): boolean => {
 };
 
 export const generateInstagramContent = async (
-  strategy: any, 
-  selectedTone: any, 
-  suggestion: any, 
+  strategy: any,
+  selectedTone: any,
+  suggestion: any,
   dayNumber?: number,
   strategyId?: string // NEW: Pass strategy ID for DB lookup
 ) => {
-  const ai = new GoogleGenAI({ apiKey: getApiKey() });
   const model = DEFAULT_GEMINI_MODEL;
   
   // ANTI-REPETITION: Load existing Instagram hooks from DB
@@ -2595,19 +2634,13 @@ Make it save-worthy. A generic post that earns 200 likes is worth less than a sp
     }
     
     const response = await withRetry(async () => {
-      console.log('📡 [TERMINAL] Calling Gemini API - Model:', model);
-      const apiResponse = await ai.models.generateContent({
-        model,
-        contents: userPrompt,
-        config: {
-          responseMimeType: "application/json",
-          systemInstruction
-        }
-      });
-      
+      console.log('📡 [TERMINAL] Calling backend Gemini proxy - Model:', model);
+      emitGenerationStatus('Generating Instagram content with AI...');
+      const apiResponse = await callGeminiBackend(userPrompt, systemInstruction, model);
+
       console.log('📊 [TERMINAL] Response received, parsing JSON...');
       const responseText = apiResponse.text || '{}';
-      
+
       try {
         const parsed = JSON.parse(responseText);
         console.log('✅ [TERMINAL] JSON parsed successfully');
@@ -2646,7 +2679,6 @@ Make it save-worthy. A generic post that earns 200 likes is worth less than a sp
 
 // LINKEDIN CONTENT GENERATOR
 export const generateLinkedInContent = async (strategy: any, selectedTone: any, suggestion: any) => {
-  const ai = new GoogleGenAI({ apiKey: getApiKey() });
   const model = DEFAULT_GEMINI_MODEL;
 
   const voiceBlock = buildVoiceBlock(selectedTone);
@@ -2747,22 +2779,19 @@ Return JSON:
 
 Make it human, specific, and impossible to skim. The reader should finish it thinking 'this person gets it.'`;
 
+  emitGenerationStatus('Generating LinkedIn content with AI...');
   return withRetry(async () => {
-    const response = await ai.models.generateContent({
-      model,
-      contents: 'Create a LinkedIn post using one of the 5 mandatory hook formats. It must include a personal story arc with a specific number, a vulnerability hook, and a polarising closing question. No banned phrases. Under 1500 characters is preferred.',
-      config: {
-        responseMimeType: "application/json",
-        systemInstruction
-      }
-    });
+    const response = await callGeminiBackend(
+      'Create a LinkedIn post using one of the 5 mandatory hook formats. It must include a personal story arc with a specific number, a vulnerability hook, and a polarising closing question. No banned phrases. Under 1500 characters is preferred.',
+      systemInstruction,
+      model
+    );
     return JSON.parse(response.text || '{}');
   });
 };
 
 // TWITTER CONTENT GENERATOR
 export const generateTwitterContent = async (strategy: any, selectedTone: any, suggestion: any, contentType: 'tweet' | 'thread' | 'daily_tweets' = 'daily_tweets') => {
-  const ai = new GoogleGenAI({ apiKey: getApiKey() });
   const model = DEFAULT_GEMINI_MODEL;
 
   const voiceBlock = buildVoiceBlock(selectedTone);
@@ -2888,24 +2917,18 @@ Return JSON:
 
 Make it native, punchy, and impossible to mistake for any other brand. Ready to post.`;
 
+  emitGenerationStatus('Generating Twitter/X content with AI...');
   return withRetry(async () => {
-    const response = await ai.models.generateContent({
-      model,
-      contents: contentType === 'thread'
-        ? `Create a thread that uses one of the 6 mandatory hook formats, challenges a specific industry assumption with a contrarian claim, and includes at least one specific fact per tweet. Do not open with "Thread:" or any banned opener.`
-        : `Create 3 daily tweets each using a different mandatory hook format from the 6 provided. Each must contain a contrarian angle AND a specific fact. No banned openings. No hashtag spam. ≤280 chars each.`,
-      config: {
-        responseMimeType: "application/json",
-        systemInstruction
-      }
-    });
+    const twitterPrompt = contentType === 'thread'
+      ? `Create a thread that uses one of the 6 mandatory hook formats, challenges a specific industry assumption with a contrarian claim, and includes at least one specific fact per tweet. Do not open with "Thread:" or any banned opener.`
+      : `Create 3 daily tweets each using a different mandatory hook format from the 6 provided. Each must contain a contrarian angle AND a specific fact. No banned openings. No hashtag spam. ≤280 chars each.`;
+    const response = await callGeminiBackend(twitterPrompt, systemInstruction, model);
     return JSON.parse(response.text || '{}');
   });
 };
 
 // YOUTUBE CONTENT GENERATOR
 export const generateYouTubeContent = async (strategy: any, selectedTone: any, suggestion: any, videoType: 'long' | 'short' = 'long') => {
-  const ai = new GoogleGenAI({ apiKey: getApiKey() });
   const model = DEFAULT_GEMINI_MODEL;
   
   // Use global voice block builder (consistent across all channels)
@@ -3002,22 +3025,19 @@ Return JSON:
 
 Make it engaging, valuable, and optimized for YouTube algorithm.`;
 
+  emitGenerationStatus('Generating YouTube content with AI...');
   return withRetry(async () => {
-    const response = await ai.models.generateContent({
-      model,
-      contents: `Create a YouTube ${videoType === 'long' ? 'video' : 'Short'} script that hooks viewers, delivers value, and drives watch time.`,
-      config: {
-        responseMimeType: "application/json",
-        systemInstruction
-      }
-    });
+    const response = await callGeminiBackend(
+      `Create a YouTube ${videoType === 'long' ? 'video' : 'Short'} script that hooks viewers, delivers value, and drives watch time.`,
+      systemInstruction,
+      model
+    );
     return JSON.parse(response.text || '{}');
   });
 };
 
 // BLOG POST GENERATOR
 export const generateBlogContent = async (strategy: any, selectedTone: any, suggestion: any) => {
-  const ai = new GoogleGenAI({ apiKey: getApiKey() });
   const model = DEFAULT_GEMINI_MODEL;
 
   const voiceBlock = buildVoiceBlock(selectedTone);
@@ -3140,22 +3160,19 @@ Return JSON:
 
 Write a post that makes the reader feel the other articles on this topic were wasting their time.`;
 
+  emitGenerationStatus('Generating blog content with AI...');
   return withRetry(async () => {
-    const response = await ai.models.generateContent({
-      model,
-      contents: 'Create a skyscraper blog post using the SEO headline formula, opening with a contrarian claim (no banned openers), including minimum 3 attributed statistics, and using the full skyscraper structure. Every section must be more specific and actionable than the competition.',
-      config: {
-        responseMimeType: "application/json",
-        systemInstruction
-      }
-    });
+    const response = await callGeminiBackend(
+      'Create a skyscraper blog post using the SEO headline formula, opening with a contrarian claim (no banned openers), including minimum 3 attributed statistics, and using the full skyscraper structure. Every section must be more specific and actionable than the competition.',
+      systemInstruction,
+      model
+    );
     return JSON.parse(response.text || '{}');
   });
 };
 
 // EMAIL CONTENT GENERATOR
 export const generateEmailContent = async (strategy: any, selectedTone: any, suggestion: any, emailType: 'newsletter' | 'campaign' = 'newsletter') => {
-  const ai = new GoogleGenAI({ apiKey: getApiKey() });
   const model = DEFAULT_GEMINI_MODEL;
   
   // Use global voice block builder (consistent across all channels)
@@ -3248,15 +3265,13 @@ Return JSON:
 
 Make it compelling, action-oriented, and conversion-focused.`;
 
+  emitGenerationStatus('Generating email content with AI...');
   return withRetry(async () => {
-    const response = await ai.models.generateContent({
-      model,
-      contents: `Create ${emailType === 'newsletter' ? 'a newsletter' : 'a campaign email'} that engages subscribers and drives clicks.`,
-      config: {
-        responseMimeType: "application/json",
-        systemInstruction
-      }
-    });
+    const response = await callGeminiBackend(
+      `Create ${emailType === 'newsletter' ? 'a newsletter' : 'a campaign email'} that engages subscribers and drives clicks.`,
+      systemInstruction,
+      model
+    );
     return JSON.parse(response.text || '{}');
   });
 };
