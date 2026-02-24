@@ -64,6 +64,7 @@ import SchedulingQueue from './components/SchedulingQueue';
 import CommunityHub from './components/CommunityHub';
 import WeeklyReview from './components/WeeklyReview';
 import ToastNotification, { showToast } from './components/ToastNotification';
+import VisualMarketingGenerator from './components/VisualMarketingGenerator';
 
 const INITIAL_AGENTS: AgentProgress[] = [
   { id: AgentID.ORCHESTRATOR, name: 'Orchestrator', phase: 0, status: 'idle' },
@@ -123,6 +124,8 @@ function App() {
   return (
     <>
       <Routes>
+        {/* Visual Marketing Generator — standalone 6-step pipeline */}
+        <Route path="/visual-generator" element={<VisualMarketingGeneratorPage />} />
         {/* Use a single AppContent element for all campaign sub-routes to prevent remounting */}
         <Route path="/brands/:brandId/campaigns/:campaignId/*" element={<AppContent />} />
         <Route path="/brands/:brandId/campaigns" element={<AppContent initialView="brand_dashboard" />} />
@@ -134,6 +137,11 @@ function App() {
       <ToastNotification />
     </>
   );
+}
+
+function VisualMarketingGeneratorPage() {
+  const navigate = useNavigate();
+  return <VisualMarketingGenerator onBack={() => navigate(-1)} />;
 }
 
 interface AppContentProps {
