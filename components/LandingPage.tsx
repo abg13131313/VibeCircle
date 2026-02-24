@@ -121,6 +121,13 @@ export function LandingPage({ onGetStarted }: LandingPageProps) {
               <a href="#features" className="text-gray-700 hover:text-indigo-600 transition">Features</a>
               <a href="#how-it-works" className="text-gray-700 hover:text-indigo-600 transition">How It Works</a>
               <a href="#pricing" className="text-gray-700 hover:text-indigo-600 transition">Pricing</a>
+              <a
+                href="/visual-generator"
+                className="flex items-center gap-1.5 text-sm font-bold text-violet-700 hover:text-violet-900 transition border border-violet-200 rounded-lg px-3 py-1.5 bg-violet-50 hover:bg-violet-100"
+              >
+                <Zap className="w-3.5 h-3.5" />
+                Visual Generator
+              </a>
               <button
                 onClick={() => openAuthModal('signin')}
                 className="text-gray-700 hover:text-indigo-600 transition"
@@ -169,7 +176,7 @@ export function LandingPage({ onGetStarted }: LandingPageProps) {
                 Get market research, positioning, messaging, and 30 days of ready-to-publish content.
               </p>
 
-              <div className="flex flex-col sm:flex-row gap-4 mb-12">
+              <div className="flex flex-col sm:flex-row gap-4 mb-6">
                 <button
                   onClick={() => openAuthModal('signup')}
                   className="group px-8 py-4 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition flex items-center justify-center space-x-2 shadow-lg hover:shadow-xl"
@@ -183,6 +190,18 @@ export function LandingPage({ onGetStarted }: LandingPageProps) {
                   <Play className="w-5 h-5" />
                   <span className="font-semibold">Watch Demo</span>
                 </button>
+              </div>
+              {/* Visual Generator CTA */}
+              <div className="mb-12">
+                <a
+                  href="/visual-generator"
+                  className="group inline-flex items-center gap-3 px-6 py-3 bg-gradient-to-r from-violet-600 to-indigo-600 text-white rounded-xl hover:from-violet-700 hover:to-indigo-700 transition shadow-lg hover:shadow-violet-500/30 font-semibold text-sm"
+                >
+                  <Zap className="w-4 h-4" />
+                  Try Visual Marketing Generator — free, no login
+                  <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition" />
+                </a>
+                <p className="text-xs text-gray-500 mt-2 ml-1">6-step agency pipeline: copy + image prompts + visual system. Instant output.</p>
               </div>
 
               <div className="flex items-center space-x-8 text-sm text-gray-600">
