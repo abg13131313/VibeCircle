@@ -298,11 +298,25 @@ function AppContent({ initialView }: AppContentProps) {
     };
 
     const handleRejection = (event: PromiseRejectionEvent) => {
+      const reason = event.reason;
+
+      // Ignore Supabase auth internal errors (token refresh AbortErrors, fetch failures)
+      // These are expected when there is no active session or a network issue and are
+      // handled internally by the Supabase client — they must not crash the UI.
+      if (
+        reason?.name === 'AbortError' ||
+        reason?.name === 'AuthRetryableFetchError' ||
+        reason?.message?.includes('signal is aborted') ||
+        reason?.message?.includes('Failed to fetch')
+      ) {
+        return;
+      }
+
       console.error('🚨 UNHANDLED PROMISE REJECTION:');
-      console.error('Reason:', event.reason);
-      
+      console.error('Reason:', reason);
+
       navigateToView('error');
-      setErrorMessage(`Promise rejection: ${event.reason?.message || event.reason}`);
+      setErrorMessage(`Promise rejection: ${reason?.message || reason}`);
     };
 
     window.addEventListener('error', handleError);
@@ -2457,13 +2471,13 @@ function AppContent({ initialView }: AppContentProps) {
           </div>
 
           {/* Objective */}
-          {sharedState.user_input?.desired_outcome && (
+          {sharedState.user_input?.business?.primary_goal && (
             <>
               <div style={{ width: 1, height: 16, background: 'rgba(99,102,241,0.4)', marginRight: 20 }} />
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <span style={{ color: 'rgba(165,180,252,0.7)', fontWeight: 600 }}>Goal:</span>
                 <span style={{ color: '#C7D2FE', fontWeight: 600, maxWidth: 300, overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                  {sharedState.user_input.desired_outcome}
+                  {sharedState.user_input.business.primary_goal}
                 </span>
               </div>
             </>
@@ -3372,9 +3386,9 @@ function AppContent({ initialView }: AppContentProps) {
                           Campaign: {sharedState.user_input?.campaign_name || sharedState.user_input?.product?.name}
                         </div>
                       )}
-                      {sharedState.user_input?.desired_outcome && (
+                      {sharedState.user_input?.business?.primary_goal && (
                         <div style={{ fontSize: 12, color: 'rgba(165,180,252,0.6)', marginTop: 4, maxWidth: 500 }}>
-                          Goal: {sharedState.user_input.desired_outcome}
+                          Goal: {sharedState.user_input.business.primary_goal}
                         </div>
                       )}
                     </div>
