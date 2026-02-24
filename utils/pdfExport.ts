@@ -372,5 +372,3 @@ export const exportFullStrategyPDF = (
   html2pdf().set(opt).from(el).save();
 };
 
-/** Export an HTML string as PDF (legacy/compat) */
-export { exportToPDF };
