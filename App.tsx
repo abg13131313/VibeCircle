@@ -15,6 +15,7 @@ import {
   applyCP1CorrectionsToState,
   analyzeStarredPosts,
   updateFeedbackMemory,
+  cancelToken,
 } from './services/geminiService';
 import { exportToPDF, getPhaseFilename } from './utils/pdfExport';
 import { DailyContentProgress } from './components/DailyContentProgress';
@@ -214,6 +215,10 @@ function AppContent({ initialView }: AppContentProps) {
   
   // ─── Refs ────────────────────────────────────────────────────────────────
   const orchestrationRunningRef = useRef(false);
+  // Each orchestration run gets a unique session token.
+  // Async pipeline steps check this before updating state so that switching
+  // brands mid-analysis stops stale updates from polluting the new brand's UI.
+  const analysisSessionRef = useRef<string | null>(null);
   const campaignLoadedRef = useRef<string | null>(null);
   const pendingResumeRef = useRef<{ input: UserInput; strategyId: string } | null>(null);
 
@@ -400,6 +405,19 @@ function AppContent({ initialView }: AppContentProps) {
     }
   }, [updateAgent, currentStrategyId]);
 
+  // ─── Cancel current analysis (called when user switches brand mid-analysis) ─
+  const cancelCurrentAnalysis = useCallback(() => {
+    if (!orchestrationRunningRef.current && analysisSessionRef.current === null) return;
+    console.log('[ANALYSIS] Cancelling active analysis session');
+    analysisSessionRef.current = null;   // Invalidate session – stops all pipeline setSharedState calls
+    cancelToken.cancelled = true;         // Interrupt in-flight Gemini retry waits
+    orchestrationRunningRef.current = false;
+    setAgents(INITIAL_AGENTS.map(a => ({ ...a, status: 'idle' })));
+    setCurrentPhase('');
+    setActiveSubCheckpoint(null);
+    setErrorMessage(null);
+  }, []);
+
   // ─── Phase Helpers ────────────────────────────────────────────────────────
   const getCompletedPhases = (): Set<string> => {
     const completed = new Set<string>();
@@ -485,6 +503,8 @@ function AppContent({ initialView }: AppContentProps) {
       }
     };
 
+    // Invalidate any in-flight async work from previous phase
+    analysisSessionRef.current = null;
     orchestrationRunningRef.current = false;
 
     if (phaseNum === 0 || phaseNum === 1) {
@@ -561,10 +581,17 @@ function AppContent({ initialView }: AppContentProps) {
     navigateToView('execution_generation');
     const nextState = { ...stateRef.current, selected_tone: tone };
     setSharedState(nextState);
-    
+    const sessionId = `s${Date.now()}`;
+    analysisSessionRef.current = sessionId;
+    cancelToken.cancelled = false;
+    orchestrationRunningRef.current = true;
+    const assertActive = (step: string) => {
+      if (analysisSessionRef.current !== sessionId) throw new Error(`ANALYSIS_CANCELLED: ${step}`);
+    };
+
     try {
       updateAgent(AgentID.DAILY_CONTENT_SCHEDULER, { status: 'running' });
-      await generateDailyContentIncremental();
+      await generateDailyContentIncremental(sessionId, assertActive);
       nextState.execution_layer = { ...nextState.execution_layer, daily_content: stateRef.current.execution_layer?.daily_content };
       setSharedState({ ...stateRef.current });
       updateAgent(AgentID.DAILY_CONTENT_SCHEDULER, { status: 'completed' });
@@ -651,12 +678,16 @@ function AppContent({ initialView }: AppContentProps) {
 
       // Sprint 2: Show Content Batch Review (CP4) before proceeding to roadmap
       console.log('🎯 Sprint 2: Showing Content Batch Review checkpoint...');
+      assertActive('content-review-navigate');
       setActiveSubCheckpoint('content_review');
       navigateToView('checkpoint');
     } catch (error: any) {
+      if (error?.message?.startsWith('ANALYSIS_CANCELLED')) return;
       console.error("Execution Generation Failed", error);
       setErrorMessage(error?.message || "An unexpected error occurred during execution generation.");
       navigateToView('error');
+    } finally {
+      orchestrationRunningRef.current = false;
     }
   };
 
@@ -664,6 +695,14 @@ function AppContent({ initialView }: AppContentProps) {
   const proceedToStrategy = async () => {
     navigateToView('processing');
     const state = { ...stateRef.current };
+    // Mint a new session so any stale Phase 1 pipeline is invalidated
+    const sessionId = `s${Date.now()}`;
+    analysisSessionRef.current = sessionId;
+    cancelToken.cancelled = false;
+    orchestrationRunningRef.current = true;
+    const assertActive = (step: string) => {
+      if (analysisSessionRef.current !== sessionId) throw new Error(`ANALYSIS_CANCELLED: ${step}`);
+    };
     try {
       const phase2KeyMap: Record<string, string> = {
         [AgentID.POSITIONING]: 'positioning',
@@ -677,10 +716,12 @@ function AppContent({ initialView }: AppContentProps) {
       const phase2Ids = [AgentID.POSITIONING, AgentID.MESSAGING, AgentID.NARRATIVE, AgentID.CAMPAIGN];
 
       for (const id of phase2Ids) {
+        assertActive(`phase-2-start-${id}`);
         updateAgent(id, { status: 'running' });
         try {
           console.log(`🏃 Running ${id}...`);
           const res = await runAgent(id, state);
+          assertActive(`phase-2-done-${id}`);
           state.phase_2_outputs[phase2KeyMap[id]] = res;
           setSharedState({ ...state });
           updateAgent(id, { status: 'completed', output: res });
@@ -720,6 +761,7 @@ function AppContent({ initialView }: AppContentProps) {
         console.warn('⚠️ Psychological Architecture failed (non-fatal):', e);
       }
 
+      assertActive('phase-2-complete');
       setCurrentPhase('phase2');
 
       const renderSuccess = await triggerUIRender(state.phase_2_outputs, "Phase 2 Strategy Checkpoint");
@@ -727,18 +769,29 @@ function AppContent({ initialView }: AppContentProps) {
         console.log('Proceeding to checkpoint without rendered HTML');
       }
       // Sprint 2: Show Positioning Approval checkpoint before regular Phase 2 review
+      assertActive('phase-2-navigate');
       setActiveSubCheckpoint('positioning_approval');
       navigateToView('checkpoint');
     } catch (error: any) {
+      if (error?.message?.startsWith('ANALYSIS_CANCELLED')) return;
       console.error('❌ Phase 2 failed:', error);
       setErrorMessage(error?.message || "Strategy synthesis failed.");
       navigateToView('error');
+    } finally {
+      orchestrationRunningRef.current = false;
     }
   };
 
   const proceedToTactics = async () => {
     navigateToView('processing');
     const state = { ...stateRef.current };
+    const sessionId = `s${Date.now()}`;
+    analysisSessionRef.current = sessionId;
+    cancelToken.cancelled = false;
+    orchestrationRunningRef.current = true;
+    const assertActive = (step: string) => {
+      if (analysisSessionRef.current !== sessionId) throw new Error(`ANALYSIS_CANCELLED: ${step}`);
+    };
     try {
       const phase3Ids = [AgentID.CONTENT, AgentID.COMMUNITY, AgentID.PERFORMANCE];
       const phase3KeyMap: Record<string, string> = {
@@ -750,10 +803,12 @@ function AppContent({ initialView }: AppContentProps) {
       // Run agents SEQUENTIALLY to avoid rate limiting (429 errors)
       // Phase 3 agents: Content → Community → Performance
       for (const id of phase3Ids) {
+        assertActive(`phase-3-start-${id}`);
         updateAgent(id, { status: 'running' });
         try {
           console.log(`🏃 Running ${id}...`);
           const res = await runAgent(id, state);
+          assertActive(`phase-3-done-${id}`);
           state.phase_3_outputs[phase3KeyMap[id]] = res;
           setSharedState({ ...state });
           updateAgent(id, { status: 'completed', output: res });
@@ -777,6 +832,7 @@ function AppContent({ initialView }: AppContentProps) {
         }
       }
 
+      assertActive('phase-3-complete');
       setCurrentPhase('phase3');
       console.log('✅ Phase 3 complete');
 
@@ -784,24 +840,36 @@ function AppContent({ initialView }: AppContentProps) {
       if (!renderSuccess) {
         console.log('Proceeding to checkpoint without rendered HTML');
       }
+      assertActive('phase-3-navigate');
       navigateToView('checkpoint');
     } catch (error: any) {
+      if (error?.message?.startsWith('ANALYSIS_CANCELLED')) return;
       console.error('❌ Phase 3 failed:', error);
       setErrorMessage(error?.message || "Tactical planning failed.");
       navigateToView('error');
+    } finally {
+      orchestrationRunningRef.current = false;
     }
   };
 
   const proceedToCompilation = async () => {
     navigateToView('processing');
     const state = { ...stateRef.current };
+    const sessionId = `s${Date.now()}`;
+    analysisSessionRef.current = sessionId;
+    cancelToken.cancelled = false;
+    orchestrationRunningRef.current = true;
+    const assertActive = (step: string) => {
+      if (analysisSessionRef.current !== sessionId) throw new Error(`ANALYSIS_CANCELLED: ${step}`);
+    };
     try {
       updateAgent('final_compilation', { status: 'running' });
       const finalPlan = await compileFinalPlan(state);
+      assertActive('compilation-done');
       state.final_plan = finalPlan;
       setSharedState({ ...state });
       updateAgent('final_compilation', { status: 'completed' });
-      
+
       // Update strategy in Supabase with final plan
       if (currentStrategyId) {
         console.log('💾 Updating strategy with final plan...');
@@ -811,22 +879,29 @@ function AppContent({ initialView }: AppContentProps) {
         console.log('✅ Strategy updated with final plan');
       }
 
+      assertActive('tone-curator-start');
       updateAgent(AgentID.BRAND_TONE_CURATOR, { status: 'running' });
       const toneOptions = await runAgent(AgentID.BRAND_TONE_CURATOR, state);
+      assertActive('tone-curator-done');
       state.brand_tone_options = toneOptions;
       setSharedState({ ...state });
       updateAgent(AgentID.BRAND_TONE_CURATOR, { status: 'completed' });
       
+      assertActive('compilation-navigate');
       setCurrentPhase('execution');
       const renderSuccess = await triggerUIRender(toneOptions, "Brand Tone Selection Grid");
       if (!renderSuccess) {
         console.log('Proceeding to tone selection without rendered HTML');
       }
+      assertActive('tone-selection-navigate');
       navigateToView('tone_selection');
-    } catch (error: any) { 
-      console.error(error); 
+    } catch (error: any) {
+      if (error?.message?.startsWith('ANALYSIS_CANCELLED')) return;
+      console.error(error);
       setErrorMessage(error?.message || "Plan compilation failed.");
       navigateToView('error');
+    } finally {
+      orchestrationRunningRef.current = false;
     }
   };
 
@@ -1411,10 +1486,10 @@ Please try again or contact support if the issue persists.`);
   // Declared after all hooks/effects but before early returns so that
   // useEffect callbacks can safely reference them on every render.
 
-  const generateDailyContentIncremental = async () => {
+  const generateDailyContentIncremental = async (sessionId?: string, assertActive?: (step: string) => void) => {
     const totalDays = 7;
     const completedDays: any[] = [];
-    
+
     setSharedState(prev => ({
       ...prev,
       daily_content_progress: {
@@ -1423,10 +1498,11 @@ Please try again or contact support if the issue persists.`);
         is_generating: true
       }
     }));
-    
+
     setView('generatingDaily');
-    
+
     for (let day = 1; day <= totalDays; day++) {
+      assertActive?.(`daily-content-day-${day}-start`);
       setSharedState(prev => ({
         ...prev,
         daily_content_progress: {
@@ -1435,7 +1511,7 @@ Please try again or contact support if the issue persists.`);
           is_generating: true
         }
       }));
-      
+
       try {
         const dayContent = await runAgent('SINGLE_DAY_CONTENT', {
           ...stateRef.current,
@@ -1453,9 +1529,10 @@ Please try again or contact support if the issue persists.`);
             product_snapshot: stateRef.current.product_snapshot
           }
         });
-        
+
+        assertActive?.(`daily-content-day-${day}-done`);
         completedDays.push(dayContent);
-        
+
         setSharedState(prev => ({
           ...prev,
           daily_content_progress: {
@@ -1464,10 +1541,11 @@ Please try again or contact support if the issue persists.`);
             is_generating: true
           }
         }));
-        
+
         await new Promise(resolve => setTimeout(resolve, 1500));
-        
-      } catch (error) {
+
+      } catch (error: any) {
+        if (error?.message?.startsWith('ANALYSIS_CANCELLED')) throw error;
         console.error(`Error generating day ${day}:`, error);
         navigateToView('error');
         setErrorMessage(`Failed to generate Day ${day} content. Please try again.`);
@@ -1711,6 +1789,10 @@ Please try again or contact support if the issue persists.`);
       console.log('[TERMINAL] ⚠️ Orchestration already running, skipping resume');
       return;
     }
+    // Mint a new session token so any stale async work from a previous brand stops
+    const sessionId = `s${Date.now()}`;
+    analysisSessionRef.current = sessionId;
+    cancelToken.cancelled = false;  // Reset global cancel flag for fresh run
     orchestrationRunningRef.current = true;
     console.log('[TERMINAL] 🔄 Resuming orchestration for existing campaign:', existingStrategyId);
     console.log('[TERMINAL] 📋 Using saved user_input:', input.brand_name || input.product?.name);
@@ -1770,8 +1852,12 @@ Please try again or contact support if the issue persists.`);
       });
 
       // Run the same orchestration pipeline as startOrchestration
-      await runOrchestrationPipeline(input, state, strategyIdRef);
+      await runOrchestrationPipeline(input, state, strategyIdRef, sessionId);
     } catch (error: any) {
+      if (error?.message?.startsWith('ANALYSIS_CANCELLED')) {
+        console.log('[ANALYSIS] Resume pipeline stopped – brand was switched');
+        return;
+      }
       console.error('[TERMINAL] ❌ Resume orchestration failed:', error);
       setErrorMessage(error?.message || "Orchestration failed.");
       navigateToView('error');
@@ -1785,6 +1871,10 @@ Please try again or contact support if the issue persists.`);
       console.log('[TERMINAL] ⚠️ Orchestration already running, skipping start');
       return;
     }
+    // Mint a new session – any lingering async pipeline will notice and stop
+    const sessionId = `s${Date.now()}`;
+    analysisSessionRef.current = sessionId;
+    cancelToken.cancelled = false;  // Reset global cancel flag for fresh run
     orchestrationRunningRef.current = true;
     console.log('[TERMINAL] 🚀 Starting orchestration for:', input.brand_name || input.product?.name);
 
@@ -1829,8 +1919,12 @@ Please try again or contact support if the issue persists.`);
       }
 
       // Run the shared orchestration pipeline
-      await runOrchestrationPipeline(input, state, strategyIdRef);
+      await runOrchestrationPipeline(input, state, strategyIdRef, sessionId);
     } catch (error: any) {
+      if (error?.message?.startsWith('ANALYSIS_CANCELLED')) {
+        console.log('[ANALYSIS] Pipeline stopped – brand was switched');
+        return;
+      }
       console.error('❌ Agent failed:', error);
       console.error('Error details:', {
         message: error.message,
@@ -1845,7 +1939,14 @@ Please try again or contact support if the issue persists.`);
   };
 
   // Shared orchestration pipeline used by both startOrchestration and resumeOrchestration
-  const runOrchestrationPipeline = async (input: UserInput, state: SharedState, strategyIdRef: string | null) => {
+  const runOrchestrationPipeline = async (input: UserInput, state: SharedState, strategyIdRef: string | null, sessionId: string) => {
+      // Helper: throw if the session was cancelled (user switched brand)
+      const assertActive = (step: string) => {
+        if (analysisSessionRef.current !== sessionId) {
+          throw new Error(`ANALYSIS_CANCELLED: stopped at ${step}`);
+        }
+      };
+
       // STEP 1: Scrape website if URL provided
       console.log('🌍 ============================================');
       console.log('🌍 STEP 1: WEBSITE SCRAPING');
@@ -1985,6 +2086,7 @@ Please try again or contact support if the issue persists.`);
       }
 
       // STEP 1.5: Store scraped data in SharedState and persist to Supabase
+      assertActive('step-1.5-scrape');
       if (scrapedData) {
         state.scraped_website_data = scrapedData;
         setSharedState({ ...state });
@@ -2006,6 +2108,7 @@ Please try again or contact support if the issue persists.`);
         try {
           updateAgent(AgentID.ORCHESTRATOR, { status: 'running', output: 'Building Product Intelligence dossier...' });
           const intelligenceDossier = await runAgent(AgentID.PRODUCT_INTELLIGENCE, state);
+          assertActive('step-1.6-product-intel');
           state.product_intelligence = intelligenceDossier;
           setSharedState({ ...state });
           console.log('✅ Product Intelligence dossier created');
@@ -2042,6 +2145,7 @@ Please try again or contact support if the issue persists.`);
       state.user_input = enhancedInput;
 
       const snapshot: ProductSnapshot = await runAgent(AgentID.ORCHESTRATOR, state);
+      assertActive('step-2-orchestrator');
 
       // Attach scraped data to snapshot for use by other agents
       if (scrapedData) {
@@ -2057,10 +2161,12 @@ Please try again or contact support if the issue persists.`);
       logger.debug('Running Phase 1 agents sequentially...');
 
       for (const id of PHASE_1_AGENT_IDS) {
+        assertActive(`phase-1-start-${id}`);
         logger.debug(`Starting Phase 1 agent: ${id}`);
         updateAgent(id, { status: 'running' });
         try {
           const res = await runAgent(id, state);
+          assertActive(`phase-1-done-${id}`);
           const key = AGENT_KEY_MAP[id] || id;
           state.phase_1_outputs[key] = res;
           setSharedState({ ...state });
@@ -2090,6 +2196,7 @@ Please try again or contact support if the issue persists.`);
 
         await sleep(5000);
       }
+      assertActive('phase-1-complete');
       setSharedState({ ...state });
       setCurrentPhase('phase1');
 
@@ -2098,6 +2205,7 @@ Please try again or contact support if the issue persists.`);
         console.log('Proceeding to checkpoint without rendered HTML');
       }
       // Sprint 2: Show Research Validation checkpoint before regular Phase 1 review
+      assertActive('phase-1-navigate');
       setActiveSubCheckpoint('research_validation');
       navigateToView('checkpoint');
   };
@@ -2133,12 +2241,13 @@ Please try again or contact support if the issue persists.`);
     <div className="min-h-screen bg-slate-50 pb-12">
       <nav className="bg-white border-b border-slate-200 px-8 py-4 sticky top-0 z-[100] shadow-sm">
         <div className="max-w-7xl mx-auto flex items-center justify-between">
-          <div 
-            className="flex items-center space-x-3 cursor-pointer" 
-            onClick={() => navigateToView('brand_selection')}
+          <div
+            className="flex items-center space-x-3 cursor-pointer"
+            onClick={() => { cancelCurrentAnalysis(); navigateToView('brand_selection'); }}
             onKeyDown={(e) => {
               if (e.key === 'Enter' || e.key === ' ') {
                 e.preventDefault();
+                cancelCurrentAnalysis();
                 navigateToView('brand_selection');
               }
             }}
@@ -2163,7 +2272,11 @@ Please try again or contact support if the issue persists.`);
             <div style={{ display: 'flex', gap: '10px' }}>
               <button
                 onClick={() => {
-                  setView('brand_dashboard');
+                  // Cancel any in-flight analysis before navigating away
+                  if (orchestrationRunningRef.current) {
+                    cancelCurrentAnalysis();
+                  }
+                  navigateToView('brand_dashboard');
                 }}
                 className="text-indigo-600 font-bold text-sm bg-indigo-50 px-4 py-2 rounded-lg hover:bg-indigo-100 transition"
               >
@@ -2339,7 +2452,10 @@ Please try again or contact support if the issue persists.`);
             {selectedBrandName && (
               <div style={{ padding: '12px 12px 0', borderTop: '1px solid #1E293B', marginTop: '8px' }}>
                 <button
-                  onClick={() => setView('brand_dashboard')}
+                  onClick={() => {
+                    if (orchestrationRunningRef.current) cancelCurrentAnalysis();
+                    navigateToView('brand_dashboard');
+                  }}
                   style={{
                     width: '100%',
                     padding: '10px',
@@ -2366,6 +2482,9 @@ Please try again or contact support if the issue persists.`);
             <BrandSelection
               onSelectBrand={(brandId, brandName) => {
                 console.log('🎯 Selected brand:', brandName);
+                // Stop any in-flight analysis for a different brand
+                cancelCurrentAnalysis();
+                setCurrentStrategyId(null);
                 setSelectedBrandId(brandId);
                 setSelectedBrandName(brandName);
                 navigateToView('brand_dashboard', true, { brandId });
@@ -2420,8 +2539,10 @@ Please try again or contact support if the issue persists.`);
             }}
             onBack={() => {
               console.log('← Back to brand selection');
+              cancelCurrentAnalysis();
               setSelectedBrandId(null);
               setSelectedBrandName('');
+              setCurrentStrategyId(null);
               navigateToView('brand_selection');
             }}
           />
@@ -2439,18 +2560,39 @@ Please try again or contact support if the issue persists.`);
 
         {view === 'processing' && (
           <div className="space-y-8">
-            <div className="text-center space-y-2">
+            <div className="text-center space-y-3">
               <h2 className="text-3xl font-bold text-slate-900">Building Your Strategy</h2>
-              <p className="text-slate-500">
+              {sharedState.user_input && (
+                <div className="inline-flex items-center gap-2 bg-indigo-50 border border-indigo-200 rounded-full px-4 py-1.5">
+                  <span className="w-2 h-2 rounded-full bg-indigo-500 animate-pulse inline-block"></span>
+                  <span className="text-indigo-700 font-semibold text-sm">
+                    Analyzing: {sharedState.user_input.brand_name || sharedState.user_input.product?.name || 'Your Brand'}
+                  </span>
+                </div>
+              )}
+              <p className="text-slate-500 text-sm">
                 {sharedState.user_input
-                  ? `Analyzing ${sharedState.user_input.brand_name || sharedState.user_input.product?.name || 'your brand'} across ${agents.length} specialized agents`
+                  ? `Running ${agents.length} specialized AI agents — this may take a few minutes`
                   : 'Initializing agent network...'}
               </p>
+              {orchestrationRunningRef.current && (
+                <button
+                  onClick={() => {
+                    cancelCurrentAnalysis();
+                    navigateToView('brand_dashboard');
+                  }}
+                  className="text-sm text-slate-500 hover:text-red-600 border border-slate-300 hover:border-red-400 px-4 py-1.5 rounded-full transition-colors"
+                >
+                  Stop Analysis
+                </button>
+              )}
             </div>
             <ProgressTracker
               agents={agents}
               onRetry={() => {
                 console.log('[TERMINAL] 🔄 Restart button clicked - Restarting orchestration...');
+                // Invalidate current session before restarting
+                analysisSessionRef.current = null;
                 orchestrationRunningRef.current = false;
                 setAgents(agents.map(agent => ({ ...agent, status: 'pending' })));
                 const inputData = lastInputData || sharedState.user_input;
@@ -2468,6 +2610,8 @@ Please try again or contact support if the issue persists.`);
               }}
               onRestartPhase={(phaseNum) => {
                 console.log(`[TERMINAL] 🔄 Restart Phase ${phaseNum} clicked`);
+                // Invalidate session before restarting to stop any in-flight work
+                analysisSessionRef.current = null;
                 orchestrationRunningRef.current = false;
                 const inputData = lastInputData || sharedState.user_input;
                 if (!inputData) {
@@ -2515,6 +2659,8 @@ Please try again or contact support if the issue persists.`);
               agents={agents}
               onRetry={() => {
                 console.log('[TERMINAL] 🔄 Restart button clicked - Restarting orchestration...');
+                analysisSessionRef.current = null;
+                orchestrationRunningRef.current = false;
                 setAgents(agents.map(agent => ({ ...agent, status: 'pending' })));
                 if (lastInputData) {
                   console.log('[TERMINAL] 📋 Reusing input data:', lastInputData.brand_name);
@@ -2527,6 +2673,8 @@ Please try again or contact support if the issue persists.`);
               }}
               onRestartPhase={(phaseNum) => {
                 console.log(`[TERMINAL] 🔄 Restart Phase ${phaseNum} from execution_generation`);
+                analysisSessionRef.current = null;
+                orchestrationRunningRef.current = false;
                 if (phaseNum === 5) {
                   // Restart content generation phase
                   [AgentID.BRAND_TONE_CURATOR, AgentID.DAILY_CONTENT_SCHEDULER, AgentID.VISUAL_CONCEPTOR, AgentID.PACKAGE_ASSEMBLER].forEach(id => updateAgent(id, { status: 'pending', error: undefined, output: undefined }));

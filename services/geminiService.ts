@@ -46,6 +46,14 @@ function getApiKey(): string {
 export const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 /**
+ * Global cancellation token.
+ * App.tsx sets `cancelToken.cancelled = true` when the user switches brands
+ * so that in-flight retry waits are aborted promptly.
+ * Reset to false at the start of each new orchestration run.
+ */
+export const cancelToken = { cancelled: false };
+
+/**
  * Extract text from a PDF using Gemini's multimodal capability.
  * @param base64Data - The raw base64 content of the PDF (without the data: prefix).
  * @returns Extracted text as a string.
@@ -266,7 +274,8 @@ Focus on RELEVANCE - only recommend channels that make sense for this business s
 });
 
 /**
- * Executes a function with retry logic specifically for transient 503/UNAVAILABLE or 429/QUOTA errors
+ * Executes a function with retry logic for transient 503/UNAVAILABLE or 429/QUOTA errors.
+ * Uses exponential backoff with jitter. 429 (rate-limit) errors get longer waits.
  */
 async function withRetry<T>(fn: () => Promise<T>, maxRetries = 5): Promise<T> {
   let lastError: any;
@@ -275,55 +284,62 @@ async function withRetry<T>(fn: () => Promise<T>, maxRetries = 5): Promise<T> {
       return await fn();
     } catch (error: any) {
       lastError = error;
-      
-      // Enhanced error logging
-      console.error('[TERMINAL] ❌ ============================================');
-      console.error('[TERMINAL] ❌ ERROR in withRetry (Attempt', i + 1, 'of', maxRetries + ')');
-      console.error('[TERMINAL] ❌ Error message:', error?.message || 'Unknown error');
-      console.error('[TERMINAL] ❌ Error code:', error?.code || error?.status || 'N/A');
-      console.error('[TERMINAL] ❌ Full error details:', JSON.stringify({
-        message: error?.message,
-        code: error?.code,
-        status: error?.status,
-        statusText: error?.statusText,
-        name: error?.name,
-        stack: error?.stack?.substring(0, 300)
-      }, null, 2));
-      console.error('[TERMINAL] ❌ ============================================');
-      
-      const errorMessage = (error?.message || "").toLowerCase();
-      
-      // Match 503, 429, common quota/rate limit strings, and JSON parse failures (NOT 404 - model not found is permanent)
-      const isTransient =
-        errorMessage.includes("503") ||
-        errorMessage.includes("429") ||
-        errorMessage.includes("unavailable") ||
-        errorMessage.includes("quota") ||
-        errorMessage.includes("rate limit") ||
-        errorMessage.includes("resource has been exhausted") ||
-        errorMessage.includes("exhausted") ||
-        errorMessage.includes("no valid json found") ||
-        errorMessage.includes("invalid json response");
 
-      // 404 "not found" is a permanent error (e.g. deprecated model) - do not retry
+      const errorMessage = (error?.message || '').toLowerCase();
+      const status = error?.status ?? error?.code ?? 0;
+
+      // 404 / not-found is permanent — do not retry
       const isPermanent =
-        errorMessage.includes("404") ||
-        errorMessage.includes("not found");
+        status === 404 ||
+        errorMessage.includes('404') ||
+        errorMessage.includes('not found');
 
       if (isPermanent) {
-        console.error('[TERMINAL] ❌ Permanent error (404/not found) - not retrying');
+        console.error('[Gemini] Permanent error – not retrying:', error?.message);
         throw error;
       }
 
+      // Classify transient errors
+      const is429 =
+        status === 429 ||
+        errorMessage.includes('429') ||
+        errorMessage.includes('resource_exhausted') ||
+        errorMessage.includes('resource has been exhausted') ||
+        errorMessage.includes('quota') ||
+        errorMessage.includes('rate limit');
+
+      const isTransient =
+        is429 ||
+        status === 503 ||
+        errorMessage.includes('503') ||
+        errorMessage.includes('unavailable') ||
+        errorMessage.includes('no valid json found') ||
+        errorMessage.includes('invalid json response');
+
       if (isTransient && i < maxRetries - 1) {
-        // Exponential backoff: 5s, 15s, 30s, 60s... + jitter to handle 429 rate limits
-        const backoffTime = Math.min(Math.pow(3, i + 1) * 2000 + Math.random() * 3000, 90000);
-        console.warn(`[TERMINAL] ⏳ Retrying in ${Math.round(backoffTime)}ms due to: ${error?.message}`);
-        await sleep(backoffTime);
+        // 429 → start with a longer base wait (15 s) to let quota refill
+        // other transient → shorter base (3 s)
+        const baseMs = is429 ? 15000 : 3000;
+        const backoffTime = Math.min(baseMs * Math.pow(2, i) + Math.random() * 5000, 120000);
+        const waitSec = Math.round(backoffTime / 1000);
+        console.warn(
+          `[Gemini] Attempt ${i + 1}/${maxRetries} failed${is429 ? ' (rate-limited)' : ''} — retrying in ${waitSec}s`
+        );
+        // Sleep in 500ms chunks so cancellation is detected promptly
+        const chunkMs = 500;
+        let elapsed = 0;
+        while (elapsed < backoffTime) {
+          if (cancelToken.cancelled) {
+            console.log('[Gemini] Retry cancelled – brand switched');
+            throw new Error('ANALYSIS_CANCELLED: retry interrupted');
+          }
+          await sleep(Math.min(chunkMs, backoffTime - elapsed));
+          elapsed += chunkMs;
+        }
         continue;
       }
-      
-      console.error('[TERMINAL] ❌ Max retries reached or non-transient error. Throwing...');
+
+      console.error(`[Gemini] Attempt ${i + 1}/${maxRetries} failed – giving up:`, error?.message);
       throw error;
     }
   }
