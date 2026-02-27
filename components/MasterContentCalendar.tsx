@@ -205,26 +205,32 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
     return merged;
   }, [loadedContent, generatedContent]);
 
-  // Load existing Instagram image when modal opens or generate if not exists
-  // FIX: Auto-load Instagram image when modal opens (DB-first for ALL events)
+  // Load existing image from DB when modal opens (no auto-generation)
+  // Works for Instagram, Twitter/X, LinkedIn, and Blog
   useEffect(() => {
-    const loadInstagramImage = async () => {
-      if (showContentModal && selectedEvent && selectedEvent.channel === 'Instagram' && selectedEvent.content && strategyId) {
-        // Use DB-first approach for ALL Instagram events
-        const imageUrl = await ensureInstagramImage(
-          strategyId,
-          selectedEvent.id, // channelId
-          selectedEvent.id, // eventId (same as channelId for Instagram)
-          selectedEvent.content
-        );
-        
-        if (imageUrl) {
-          setGeneratedImage(imageUrl);
+    const loadExistingImage = async () => {
+      const imageChannels = ['Instagram', 'Twitter', 'Twitter/X', 'LinkedIn', 'Blog'];
+      if (showContentModal && selectedEvent && selectedEvent.content && strategyId && imageChannels.includes(selectedEvent.channel)) {
+        try {
+          const allContent = await authDb.content.getByStrategy(strategyId);
+          const contentRecord = allContent.find((item: any) =>
+            item.channel_id === selectedEvent.id ||
+            item.event_id === selectedEvent.id
+          );
+          if (contentRecord?.content?.generated_image_url) {
+            setGeneratedImage(contentRecord.content.generated_image_url);
+          } else {
+            setGeneratedImage(null);
+          }
+        } catch {
+          setGeneratedImage(null);
         }
+      } else {
+        setGeneratedImage(null);
       }
     };
 
-    loadInstagramImage();
+    loadExistingImage();
   }, [showContentModal, selectedEvent, strategyId]);
   
   // Copy content to clipboard
@@ -356,18 +362,36 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
   };
 
   /**
-   * Force-regenerate Instagram image, bypassing DB cache.
+   * Force-regenerate image for any channel, bypassing DB cache.
    * Deletes/overwrites the existing image in the DB with a freshly generated one.
+   * Works for Instagram, Twitter/X, LinkedIn, and Blog.
    */
-  const forceRegenerateInstagramImage = async (): Promise<void> => {
+  const forceRegenerateImage = async (): Promise<void> => {
     if (!strategyId || !selectedEvent) return;
     try {
       setIsGeneratingImage(true);
 
       const content = selectedEvent.content;
-      const imagePrompt = content?.visual_concept?.image_generation_prompt?.trim()
-        || content?.caption?.trim()
-        || '';
+      const channel = selectedEvent.channel;
+
+      // Get image prompt based on channel type, falling back to generic text content
+      let imagePrompt = content?.visual_concept?.image_generation_prompt?.trim();
+      if (!imagePrompt) {
+        if (channel === 'Instagram') {
+          imagePrompt = content?.caption?.trim() || '';
+        } else if (channel === 'Twitter' || channel === 'Twitter/X') {
+          imagePrompt = content?.daily_tweets?.[0]?.tweet_text?.trim()
+            || content?.tweet_text?.trim()
+            || (content?.tweets as string[])?.[0]?.trim()
+            || '';
+        } else if (channel === 'LinkedIn') {
+          imagePrompt = content?.post_text?.trim() || '';
+        } else if (channel === 'Blog') {
+          const blogTitle = content?.title || content?.blog_title || '';
+          const blogMeta = content?.meta_description || '';
+          imagePrompt = blogTitle + (blogMeta ? ' - ' + blogMeta : '');
+        }
+      }
 
       if (!imagePrompt) {
         console.log('[TERMINAL] ❌ No image generation prompt available for regeneration');
@@ -376,7 +400,7 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
       }
 
       const brief = cinematicBriefs?.[selectedEvent.id] ?? cinematicBriefs?.[content?.post_id];
-      console.log('[TERMINAL] 🔄 Force-regenerating Instagram image for', selectedEvent.id);
+      console.log('[TERMINAL] 🔄 Force-regenerating image for', channel, selectedEvent.id);
 
       const result = await generateInstagramImageWithNanoBanana(
         content?.visual_concept,
@@ -399,7 +423,7 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
       // Overwrite image in DB
       const allContent = await authDb.content.getByStrategy(strategyId);
       const contentRecord = allContent.find((item: any) =>
-        item.channel_id === selectedEvent.id &&
+        item.channel_id === selectedEvent.id ||
         item.event_id === selectedEvent.id
       );
 
@@ -1548,7 +1572,7 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
               <button
                 onClick={() => {
                   setShowRegenerateWarning(false);
-                  forceRegenerateInstagramImage();
+                  forceRegenerateImage();
                 }}
                 style={{
                   padding: '10px 24px',
@@ -1675,7 +1699,7 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
                                 if (generatedImage) {
                                   setShowRegenerateWarning(true);
                                 } else {
-                                  forceRegenerateInstagramImage();
+                                  forceRegenerateImage();
                                 }
                               }}
                               disabled={isGeneratingImage}
@@ -1691,7 +1715,7 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
                                 opacity: isGeneratingImage ? 0.6 : 1
                               }}
                             >
-                              {isGeneratingImage ? '⏳ Generating...' : '🔄 Generate New Image'}
+                              {isGeneratingImage ? '⏳ Generating...' : generatedImage ? '🔄 Generate New Image' : '🎨 Generate Image'}
                             </button>
                           </div>
                         </div>
@@ -1747,7 +1771,8 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
                             textAlign: 'center'
                           }}>
                             <div style={{ fontSize: '48px', marginBottom: '8px' }}>🎨</div>
-                            <p style={{ fontSize: '14px', color: colors.gray, margin: 0 }}>Image will generate automatically...</p>
+                            <p style={{ fontSize: '14px', color: colors.gray, margin: '0 0 8px 0' }}>No image generated yet</p>
+                            <p style={{ fontSize: '12px', color: '#9CA3AF', margin: 0 }}>Click "Generate Image" to create a visual for this post</p>
                           </div>
                         )}
                       </div>
@@ -2019,6 +2044,66 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
                   {/* LINKEDIN */}
                   {selectedEvent.channel === 'LinkedIn' && (
                     <div>
+                      {/* Image Section */}
+                      <div style={{ marginBottom: '24px' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                          <h3 style={{ fontSize: '16px', fontWeight: '700', color: '#374151', margin: 0 }}>🖼️ Post Image</h3>
+                          <div style={{ display: 'flex', gap: '8px' }}>
+                            {generatedImage && (
+                              <button
+                                onClick={() => downloadImageFromUrl(generatedImage, `linkedin-${brandName || 'post'}-${Date.now()}.png`)}
+                                style={{ backgroundColor: colors.primary, color: 'white', padding: '8px 16px', border: 'none', borderRadius: '6px', fontSize: '13px', fontWeight: '600', cursor: 'pointer' }}
+                              >
+                                📥 Download Image
+                              </button>
+                            )}
+                            <button
+                              onClick={() => {
+                                if (generatedImage) {
+                                  setShowRegenerateWarning(true);
+                                } else {
+                                  forceRegenerateImage();
+                                }
+                              }}
+                              disabled={isGeneratingImage}
+                              style={{
+                                backgroundColor: isGeneratingImage ? colors.gray : colors.primaryDark,
+                                color: 'white',
+                                padding: '8px 16px',
+                                border: 'none',
+                                borderRadius: '6px',
+                                fontSize: '13px',
+                                fontWeight: '600',
+                                cursor: isGeneratingImage ? 'not-allowed' : 'pointer',
+                                opacity: isGeneratingImage ? 0.6 : 1
+                              }}
+                            >
+                              {isGeneratingImage ? '⏳ Generating...' : generatedImage ? '🔄 Generate New Image' : '🎨 Generate Image'}
+                            </button>
+                          </div>
+                        </div>
+                        {isGeneratingImage ? (
+                          <div style={{ backgroundColor: '#F9FAFB', padding: '40px', borderRadius: '8px', border: '2px dashed #E5E7EB', textAlign: 'center' }}>
+                            <div style={{ fontSize: '48px', marginBottom: '16px' }}>⏳</div>
+                            <p style={{ fontSize: '16px', fontWeight: '600', color: colors.primaryDark, margin: '0 0 8px 0' }}>Generating your visual...</p>
+                            <p style={{ fontSize: '13px', color: colors.gray, margin: 0 }}>Using Gemini Imagen AI to create a professional visual</p>
+                          </div>
+                        ) : generatedImage ? (
+                          <div style={{ backgroundColor: '#000', padding: '8px', borderRadius: '8px', border: '3px solid ' + colors.primary }}>
+                            <img src={generatedImage} alt="Generated LinkedIn Post" style={{ width: '100%', height: 'auto', borderRadius: '4px', display: 'block' }} />
+                            <div style={{ marginTop: '8px', padding: '8px', backgroundColor: colors.primaryLight + '20', borderRadius: '4px', textAlign: 'center' }}>
+                              <p style={{ fontSize: '12px', color: colors.primaryDark, fontWeight: '600', margin: 0 }}>✅ Visual generated with Gemini Imagen</p>
+                            </div>
+                          </div>
+                        ) : (
+                          <div style={{ backgroundColor: '#F9FAFB', padding: '32px', borderRadius: '8px', border: '2px dashed #E5E7EB', textAlign: 'center' }}>
+                            <div style={{ fontSize: '48px', marginBottom: '8px' }}>🎨</div>
+                            <p style={{ fontSize: '14px', color: colors.gray, margin: '0 0 8px 0' }}>No image generated yet</p>
+                            <p style={{ fontSize: '12px', color: '#9CA3AF', margin: 0 }}>Click "Generate Image" to create a visual for this post</p>
+                          </div>
+                        )}
+                      </div>
+
                       {selectedEvent.content?.post_text ? (
                         <div style={{ marginBottom: '24px' }}>
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
@@ -2060,6 +2145,66 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
                   {/* TWITTER/X */}
                   {(selectedEvent.channel === 'Twitter/X' || selectedEvent.channel === 'Twitter') && (
                     <div>
+                      {/* Image Section */}
+                      <div style={{ marginBottom: '24px' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                          <h3 style={{ fontSize: '16px', fontWeight: '700', color: '#374151', margin: 0 }}>🖼️ Post Image</h3>
+                          <div style={{ display: 'flex', gap: '8px' }}>
+                            {generatedImage && (
+                              <button
+                                onClick={() => downloadImageFromUrl(generatedImage, `twitter-${brandName || 'post'}-${Date.now()}.png`)}
+                                style={{ backgroundColor: colors.primary, color: 'white', padding: '8px 16px', border: 'none', borderRadius: '6px', fontSize: '13px', fontWeight: '600', cursor: 'pointer' }}
+                              >
+                                📥 Download Image
+                              </button>
+                            )}
+                            <button
+                              onClick={() => {
+                                if (generatedImage) {
+                                  setShowRegenerateWarning(true);
+                                } else {
+                                  forceRegenerateImage();
+                                }
+                              }}
+                              disabled={isGeneratingImage}
+                              style={{
+                                backgroundColor: isGeneratingImage ? colors.gray : colors.primaryDark,
+                                color: 'white',
+                                padding: '8px 16px',
+                                border: 'none',
+                                borderRadius: '6px',
+                                fontSize: '13px',
+                                fontWeight: '600',
+                                cursor: isGeneratingImage ? 'not-allowed' : 'pointer',
+                                opacity: isGeneratingImage ? 0.6 : 1
+                              }}
+                            >
+                              {isGeneratingImage ? '⏳ Generating...' : generatedImage ? '🔄 Generate New Image' : '🎨 Generate Image'}
+                            </button>
+                          </div>
+                        </div>
+                        {isGeneratingImage ? (
+                          <div style={{ backgroundColor: '#F9FAFB', padding: '40px', borderRadius: '8px', border: '2px dashed #E5E7EB', textAlign: 'center' }}>
+                            <div style={{ fontSize: '48px', marginBottom: '16px' }}>⏳</div>
+                            <p style={{ fontSize: '16px', fontWeight: '600', color: colors.primaryDark, margin: '0 0 8px 0' }}>Generating your visual...</p>
+                            <p style={{ fontSize: '13px', color: colors.gray, margin: 0 }}>Using Gemini Imagen AI to create a professional visual</p>
+                          </div>
+                        ) : generatedImage ? (
+                          <div style={{ backgroundColor: '#000', padding: '8px', borderRadius: '8px', border: '3px solid ' + colors.primary }}>
+                            <img src={generatedImage} alt="Generated Twitter Post" style={{ width: '100%', height: 'auto', borderRadius: '4px', display: 'block' }} />
+                            <div style={{ marginTop: '8px', padding: '8px', backgroundColor: colors.primaryLight + '20', borderRadius: '4px', textAlign: 'center' }}>
+                              <p style={{ fontSize: '12px', color: colors.primaryDark, fontWeight: '600', margin: 0 }}>✅ Visual generated with Gemini Imagen</p>
+                            </div>
+                          </div>
+                        ) : (
+                          <div style={{ backgroundColor: '#F9FAFB', padding: '32px', borderRadius: '8px', border: '2px dashed #E5E7EB', textAlign: 'center' }}>
+                            <div style={{ fontSize: '48px', marginBottom: '8px' }}>🎨</div>
+                            <p style={{ fontSize: '14px', color: colors.gray, margin: '0 0 8px 0' }}>No image generated yet</p>
+                            <p style={{ fontSize: '12px', color: '#9CA3AF', margin: 0 }}>Click "Generate Image" to create a visual for this post</p>
+                          </div>
+                        )}
+                      </div>
+
                       {selectedEvent.content.content_type === 'Daily Tweets' && selectedEvent.content.daily_tweets ? (
                         // Daily Tweets (3 wordplay variations)
                         <div style={{ marginBottom: '24px' }}>
@@ -2215,6 +2360,66 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
                   {/* BLOG */}
                   {selectedEvent.channel === 'Blog' && (
                     <div>
+                      {/* Image Section */}
+                      <div style={{ marginBottom: '24px' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                          <h3 style={{ fontSize: '16px', fontWeight: '700', color: '#374151', margin: 0 }}>🖼️ Featured Image</h3>
+                          <div style={{ display: 'flex', gap: '8px' }}>
+                            {generatedImage && (
+                              <button
+                                onClick={() => downloadImageFromUrl(generatedImage, `blog-${brandName || 'post'}-${Date.now()}.png`)}
+                                style={{ backgroundColor: colors.primary, color: 'white', padding: '8px 16px', border: 'none', borderRadius: '6px', fontSize: '13px', fontWeight: '600', cursor: 'pointer' }}
+                              >
+                                📥 Download Image
+                              </button>
+                            )}
+                            <button
+                              onClick={() => {
+                                if (generatedImage) {
+                                  setShowRegenerateWarning(true);
+                                } else {
+                                  forceRegenerateImage();
+                                }
+                              }}
+                              disabled={isGeneratingImage}
+                              style={{
+                                backgroundColor: isGeneratingImage ? colors.gray : colors.primaryDark,
+                                color: 'white',
+                                padding: '8px 16px',
+                                border: 'none',
+                                borderRadius: '6px',
+                                fontSize: '13px',
+                                fontWeight: '600',
+                                cursor: isGeneratingImage ? 'not-allowed' : 'pointer',
+                                opacity: isGeneratingImage ? 0.6 : 1
+                              }}
+                            >
+                              {isGeneratingImage ? '⏳ Generating...' : generatedImage ? '🔄 Generate New Image' : '🎨 Generate Image'}
+                            </button>
+                          </div>
+                        </div>
+                        {isGeneratingImage ? (
+                          <div style={{ backgroundColor: '#F9FAFB', padding: '40px', borderRadius: '8px', border: '2px dashed #E5E7EB', textAlign: 'center' }}>
+                            <div style={{ fontSize: '48px', marginBottom: '16px' }}>⏳</div>
+                            <p style={{ fontSize: '16px', fontWeight: '600', color: colors.primaryDark, margin: '0 0 8px 0' }}>Generating your visual...</p>
+                            <p style={{ fontSize: '13px', color: colors.gray, margin: 0 }}>Using Gemini Imagen AI to create a professional visual</p>
+                          </div>
+                        ) : generatedImage ? (
+                          <div style={{ backgroundColor: '#000', padding: '8px', borderRadius: '8px', border: '3px solid ' + colors.primary }}>
+                            <img src={generatedImage} alt="Generated Blog Featured Image" style={{ width: '100%', height: 'auto', borderRadius: '4px', display: 'block' }} />
+                            <div style={{ marginTop: '8px', padding: '8px', backgroundColor: colors.primaryLight + '20', borderRadius: '4px', textAlign: 'center' }}>
+                              <p style={{ fontSize: '12px', color: colors.primaryDark, fontWeight: '600', margin: 0 }}>✅ Visual generated with Gemini Imagen</p>
+                            </div>
+                          </div>
+                        ) : (
+                          <div style={{ backgroundColor: '#F9FAFB', padding: '32px', borderRadius: '8px', border: '2px dashed #E5E7EB', textAlign: 'center' }}>
+                            <div style={{ fontSize: '48px', marginBottom: '8px' }}>🎨</div>
+                            <p style={{ fontSize: '14px', color: colors.gray, margin: '0 0 8px 0' }}>No image generated yet</p>
+                            <p style={{ fontSize: '12px', color: '#9CA3AF', margin: 0 }}>Click "Generate Image" to create a featured image for this post</p>
+                          </div>
+                        )}
+                      </div>
+
                       {/* Blog Title */}
                       <div style={{ marginBottom: '24px' }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
