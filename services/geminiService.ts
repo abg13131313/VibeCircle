@@ -2786,7 +2786,7 @@ Make it human, specific, and impossible to skim. The reader should finish it thi
       systemInstruction,
       model
     );
-    return JSON.parse(response.text || '{}');
+    return extractJSON(response.text || '{}');
   });
 };
 
@@ -2923,7 +2923,7 @@ Make it native, punchy, and impossible to mistake for any other brand. Ready to 
       ? `Create a thread that uses one of the 6 mandatory hook formats, challenges a specific industry assumption with a contrarian claim, and includes at least one specific fact per tweet. Do not open with "Thread:" or any banned opener.`
       : `Create 3 daily tweets each using a different mandatory hook format from the 6 provided. Each must contain a contrarian angle AND a specific fact. No banned openings. No hashtag spam. ≤280 chars each.`;
     const response = await callGeminiBackend(twitterPrompt, systemInstruction, model);
-    return JSON.parse(response.text || '{}');
+    return extractJSON(response.text || '{}');
   });
 };
 
@@ -3032,7 +3032,7 @@ Make it engaging, valuable, and optimized for YouTube algorithm.`;
       systemInstruction,
       model
     );
-    return JSON.parse(response.text || '{}');
+    return extractJSON(response.text || '{}');
   });
 };
 
@@ -3167,7 +3167,7 @@ Write a post that makes the reader feel the other articles on this topic were wa
       systemInstruction,
       model
     );
-    return JSON.parse(response.text || '{}');
+    return extractJSON(response.text || '{}');
   });
 };
 
@@ -3272,7 +3272,7 @@ Make it compelling, action-oriented, and conversion-focused.`;
       systemInstruction,
       model
     );
-    return JSON.parse(response.text || '{}');
+    return extractJSON(response.text || '{}');
   });
 };
 
