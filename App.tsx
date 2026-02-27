@@ -3522,6 +3522,15 @@ function AppContent({ initialView }: AppContentProps) {
                       brandName={sharedState.user_input?.brand_name || sharedState.user_input?.product?.name}
                       brandLogo={sharedState.user_input?.brand_logo}
                       cinematicBriefs={sharedState.execution_layer?.cinematic_briefs}
+                      brandContext={{
+                        industry: sharedState.user_input?.business?.industry,
+                        productDescription: sharedState.user_input?.product?.one_line_description,
+                        toneKeywords: sharedState.user_input?.brand_identity?.tone_keywords,
+                        visualStylePreference: sharedState.user_input?.brand_identity?.visual_style_preference,
+                        idealCustomer: sharedState.user_input?.target_market?.ideal_customer,
+                        brandValues: sharedState.user_input?.brand_identity?.brand_values,
+                        brandPromise: sharedState.user_input?.brand_identity?.brand_promise,
+                      }}
                     />
                   ) : (
                     <div style={{ padding: '60px', textAlign: 'center', color: '#9CA3AF' }}>

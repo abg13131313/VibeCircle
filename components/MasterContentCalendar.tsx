@@ -9,11 +9,21 @@ interface ContentCalendarProps {
   roadmap: any;
   generatedContent: any;
   onGenerateChannel: (channelId: string, channelType: string, channelData: any) => void;
-  strategyId?: string | null;  // Add strategyId to fetch content from Supabase
-  brandName?: string;  // Brand name for logo
-  brandLogo?: string;  // Brand logo URL
+  strategyId?: string | null;
+  brandName?: string;
+  brandLogo?: string;
   /** Sprint 3: cinematic briefs keyed by post_id for art-director-quality image generation */
   cinematicBriefs?: Record<string, CinematicBrief>;
+  /** Full brand/intake context — used to derive industry-native visual vibe for image generation */
+  brandContext?: {
+    industry?: string;
+    productDescription?: string;
+    toneKeywords?: string[];
+    visualStylePreference?: string;
+    idealCustomer?: string;
+    brandValues?: string[];
+    brandPromise?: string;
+  };
 }
 
 interface CalendarEvent {
@@ -41,6 +51,7 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
   brandName,
   brandLogo,
   cinematicBriefs,
+  brandContext,
 }) => {
   const [viewMode, setViewMode] = useState<'calendar' | 'list'>('calendar');
   const [filterChannel, setFilterChannel] = useState<string>('all');
@@ -268,13 +279,14 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
       console.log('[TERMINAL] 🎨 Using image generation prompt:', imagePrompt.substring(0, 150) + '...');
       console.log('[TERMINAL] 📊 Prompt source:', brief ? 'CinematicBrief (Sprint 3)' : content?.visual_concept?.image_generation_prompt ? 'visual_concept.image_generation_prompt' : 'caption (fallback)');
 
-      // Generate image — pass cinematic brief as 5th arg when available
+      // Generate image — pass cinematic brief and brand context for industry-native visuals
       const result = await generateInstagramImageWithNanoBanana(
         content?.visual_concept,
         imagePrompt,
         brandName,
         content,
-        brief
+        brief,
+        brandContext
       );
 
       console.log('[TERMINAL] ✅ Image generated successfully:', result.requestId);
@@ -412,13 +424,14 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
       console.log('[TERMINAL] 🎨 Using image generation prompt:', imagePrompt.substring(0, 150) + (imagePrompt.length > 150 ? '...' : ''));
       console.log('[TERMINAL] 📊 Prompt source:', eventBrief ? 'CinematicBrief (Sprint 3)' : content?.visual_concept?.image_generation_prompt ? 'visual_concept.image_generation_prompt' : 'caption (fallback)');
 
-      // Pass cinematic brief as 5th arg when available
+      // Pass cinematic brief and brand context for industry-native visuals
       const result = await generateInstagramImageWithNanoBanana(
         content?.visual_concept,
         imagePrompt,
         brandName,
         content,
-        eventBrief
+        eventBrief,
+        brandContext
       );
 
       console.log('[TERMINAL] ✅ Image generated successfully:', result.requestId);
