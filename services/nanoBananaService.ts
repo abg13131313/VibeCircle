@@ -73,10 +73,11 @@ function deriveImageHeadline(content: any): { headline: string; subline?: string
 
 /**
  * PROMPT AUGMENTATION LAYER
- * Appends structured rendering instructions to base prompt WITHOUT modifying base text.
- * This mimics Gemini UI's prompt augmentation for consistency and quality.
- * 
- * CRITICAL: Base prompt remains verbatim - augmentation is appended only at generation-time.
+ * Appends production rendering guidance to the base prompt WITHOUT overriding its visual style.
+ * The base prompt defines the scene — this layer adds quality, brand, and typography specs only.
+ *
+ * CRITICAL: Do NOT force a specific material or object style (no chrome/glass/logo product renders).
+ * The image must visually communicate the POST MESSAGE, not just show a brand logo.
  */
 function buildAugmentedImagePrompt(
   basePrompt: string,
@@ -100,44 +101,43 @@ function buildAugmentedImagePrompt(
     if (c.accent) colorParts.push(`accent ${c.accent}`);
     if (c.background) colorParts.push(`background ${c.background}`);
     if (colorParts.length > 0) {
-      colorHint = `- Color usage: use brand colors (${colorParts.join(', ')}) as reflections/glows/accents, NOT as flat solid fill on main object.`;
+      colorHint = `\n- Brand color palette for accents and atmosphere: ${colorParts.join(', ')}.`;
     }
   }
 
-  // Build typography spec if headline provided
+  // Brand logo watermark — always small, always in corner, NEVER the main subject
+  const brandName = opts?.brandName || 'Comma Finance';
+  const logoSpec = `\n- BRAND LOGO WATERMARK: Place the "${brandName}" logo as a small, subtle watermark in the bottom-right corner only. Size: approximately 6–8% of image width. It must NOT be the main visual subject — just a brand attribution mark.`;
+
+  // Typography overlay — bold, readable, tied to the post headline
   let typographySpec = '';
   if (opts?.headline) {
     typographySpec = `
-- TYPOGRAPHY OVERLAY (tasteful on-image text):
+- TYPOGRAPHY OVERLAY (on-image text, bold and impactful):
   * HEADLINE: "${opts.headline}"
   ${opts.subline ? `* SUBLINE: "${opts.subline}"` : ''}
-  * Placement: top-center or center, aligned to grid
-  * Font style: modern sans-serif (Inter/SF Pro style), clean kerning, bold headline, regular subline
-  * Size: headline large and prominent, subline smaller supporting text
-  * Readability: high contrast text color, add subtle gradient panel or soft text shadow behind text for legibility
-  * Safe margins: adequate padding from edges
-  * Only include the provided HEADLINE${opts.subline ? ' and SUBLINE' : ''}. No other text, no extra words, no hashtags.`;
-  } else {
-    // No headline provided - minimal text only
-    typographySpec = `
-- TYPOGRAPHY: Minimal. Only a small comma logo mark allowed. No captions/words/typography overlays.`;
+  * Placement: prominent position — upper third or center of image, aligned to a clear visual grid
+  * Font style: bold modern sans-serif (Inter, SF Pro, or Montserrat style), strong kerning
+  * Size: headline large and dominant, subline smaller but clearly readable
+  * Contrast: high contrast — white or light text with a dark gradient overlay, semi-transparent panel, or strong drop shadow behind text for legibility
+  * Safe margins: adequate padding from all edges
+  * Include ONLY the provided HEADLINE${opts.subline ? ' and SUBLINE' : ''}. No hashtags, URLs, or extra words.`;
   }
 
-  // Build augmentation layer (deterministic, no LLM call)
+  // Core production spec — quality and format only, do NOT force a visual style
   const augmentationLayer = `
 
 ---
-RENDER SPEC (do not rewrite base prompt):
-- Photorealistic 3D product render (not flat vector)
-- Materials: chrome + glass + clearcoat gloss
-- Lighting: studio softbox + rim light, strong specular highlights, reflections
-- Comma shape constraint: punctuation mark like ',' (single dot + curved tail). NOT a question mark. No second dot.
-${colorHint}
-- Composition: ${opts?.composition || 'centered hero symbol'}, clean background, depth, soft shadows
-- Style: ${opts?.style || 'modern professional'}
-- Mood: ${opts?.mood || 'professional'}
-- Format: 1:1 square, high detail, Instagram-ready
-${typographySpec}`;
+PRODUCTION SPEC (do not override the visual style described above):
+- Visual goal: communicate the POST MESSAGE through compelling imagery — use people, scenes, metaphors, emotions, or dynamic compositions that tell the story
+- Style: vibrant, colorful, editorial quality; avoid generic stock-photo clichés and plain backgrounds
+- Encouraged: real people in relatable situations, bold visual metaphors, cinematic lighting, rich textures, dynamic energy
+- Avoid: chrome product renders, disembodied logo marks as the main subject, flat/boring single-object compositions
+- Lighting: ${opts?.mood?.includes('calm') || opts?.mood?.includes('stable') ? 'soft, warm studio lighting with gentle depth' : 'dynamic lighting with strong focal point, rich shadows and highlights'}
+- Composition: ${opts?.composition || 'rule of thirds, clear subject hierarchy, depth layers'} — engaging and scroll-stopping
+- Mood: ${opts?.mood || 'confident, energetic, forward-looking'}
+- Format: 1:1 square, high detail, Instagram-ready, 1024×1024
+- Quality: professional photography or high-end illustration quality, trending on Behance and Dribbble${colorHint}${logoSpec}${typographySpec}`;
 
   return basePrompt + augmentationLayer;
 }
@@ -231,15 +231,16 @@ export async function generateInstagramImageWithNanoBanana(
     // Base prompt (effectivePrompt) stays verbatim, augmentation appended
     const augmentedPrompt = buildAugmentedImagePrompt(effectivePrompt, augmentationOpts);
 
-    // Sprint 3: CinematicBriefs use higher temperature for artistic variety
-    const BRAND_IMAGE_TEMPERATURE = cinematicBrief ? 0.5 : 0.3;
+    // Use higher temperature for creative, varied, editorial imagery
+    // 0.7 for cinematic briefs (rich art direction), 0.65 for legacy (still creative but stable)
+    const BRAND_IMAGE_TEMPERATURE = cinematicBrief ? 0.7 : 0.65;
 
     log('[TERMINAL] 🚀 Calling Gemini gemini-2.5-flash-image for image generation...');
     log('[TERMINAL] 📏 Base prompt length:', effectivePrompt.length, 'characters');
     log('[TERMINAL] 🔧 Augmented prompt length:', augmentedPrompt.length, 'characters (+' + (augmentedPrompt.length - effectivePrompt.length) + ' chars augmentation)');
-    log('[TERMINAL] 🌡️ Temperature:', BRAND_IMAGE_TEMPERATURE, cinematicBrief ? '(elevated for cinematic variety)' : '(low for brand consistency)');
+    log('[TERMINAL] 🌡️ Temperature:', BRAND_IMAGE_TEMPERATURE, cinematicBrief ? '(high for cinematic variety)' : '(elevated for creative editorial visuals)');
     log('[TERMINAL] 📝 Augmented prompt preview (first 200 chars):', augmentedPrompt.substring(0, 200) + '...');
-    log('[TERMINAL] 🎯 Temperature:', BRAND_IMAGE_TEMPERATURE, '(low for consistency)');
+    log('[TERMINAL] 🎯 Temperature:', BRAND_IMAGE_TEMPERATURE, '(elevated for creative, varied visuals)');
     
     
     // ============================================
@@ -259,12 +260,12 @@ export async function generateInstagramImageWithNanoBanana(
     log('[DEBUG]    - seed: NOT SET (Gemini uses random seed per generation)');
     log('[DEBUG]    - steps/iterations: NOT CONFIGURABLE (model internal)');
     log('[DEBUG]    - guidance/CFG scale: NOT CONFIGURABLE (model internal)');
-    log('[DEBUG]    - temperature:', BRAND_IMAGE_TEMPERATURE, '(LOW for consistency - was 0.9)');
+    log('[DEBUG]    - temperature:', BRAND_IMAGE_TEMPERATURE, '(elevated for creative editorial imagery)');
     log('[DEBUG]    - topP: NOT CONFIGURABLE (model internal)');
     log('[DEBUG]    - topK: NOT CONFIGURABLE (model internal)');
     log('[DEBUG] 5️⃣  TEXT CONSTRAINTS:');
-    log('[DEBUG]    - Rule: "No captions/words/typography overlays. A single comma logo mark is allowed."');
-    log('[DEBUG]    - Changed from blanket "NO text" to allow logo marks');
+    log('[DEBUG]    - Rule: "Headline overlay allowed and encouraged. Brand logo watermark in bottom-right corner only."');
+    log('[DEBUG]    - Logo is a small corner watermark — NOT the main subject of the image');
     log('[DEBUG] 6️⃣  STYLE PRESET / MODE:');
     log('[DEBUG]    - style_preset: NOT SET (using prompt-based styling)');
     log('[DEBUG]    - mode: Standard image generation');
@@ -309,7 +310,7 @@ export async function generateInstagramImageWithNanoBanana(
       ],
       config: {
         responseModalities: ['IMAGE', 'TEXT'],
-        temperature: BRAND_IMAGE_TEMPERATURE, // FIX: 0.3 instead of 0.9 for consistency
+        temperature: BRAND_IMAGE_TEMPERATURE, // Elevated for creative, diverse editorial imagery
       }
     });
     
