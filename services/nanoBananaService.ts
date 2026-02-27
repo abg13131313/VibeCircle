@@ -15,6 +15,184 @@ function log(message: string, ...args: any[]) {
   console.log(message, ...args);
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// BRAND VIBE ENGINE
+// Maps brand domain / industry / tone keywords to a visual style profile so
+// every generated image looks native to the brand's world — not generic.
+// ─────────────────────────────────────────────────────────────────────────────
+
+interface BrandVibeContext {
+  industry?: string;
+  productDescription?: string;
+  toneKeywords?: string[];
+  visualStylePreference?: string;
+  idealCustomer?: string;
+  brandValues?: string[];
+  brandPromise?: string;
+}
+
+interface VibeSpec {
+  colorEnergy: string;
+  imageryStyle: string;
+  textureLanguage: string;
+  compositionEnergy: string;
+  vibeGuidance: string;
+  avoidList: string[];
+}
+
+/**
+ * Derive a visual style profile from brand context.
+ * This ensures crypto brands get neon/electric visuals, spiritual brands get
+ * earthy/atmospheric imagery, luxury brands get restrained elegance, etc.
+ */
+function deriveVibeSpec(ctx: BrandVibeContext): VibeSpec {
+  const haystack = [
+    ctx.industry,
+    ctx.productDescription,
+    ctx.brandPromise,
+    ...(ctx.toneKeywords ?? []),
+    ctx.visualStylePreference,
+    ctx.idealCustomer,
+    ...(ctx.brandValues ?? []),
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase();
+
+  // ── CRYPTO / WEB3 / DeFi / Blockchain ────────────────────────────────────
+  if (/crypto|blockchain|defi|web3|nft|token|dao|solana|ethereum|bitcoin|wallet|coin|decentrali/i.test(haystack)) {
+    return {
+      colorEnergy: 'electric neon palette — cyan, electric blue, purple, gold accents on dark backgrounds; glowing highlights and luminous energy',
+      imageryStyle: 'futuristic digital world: holographic interfaces, glowing coins, cosmic blockchain networks, data streams, abstract digital-financial energy',
+      textureLanguage: 'holographic, luminous, translucent glass, metallic sheen, dark carbon textures, glowing circuit patterns',
+      compositionEnergy: 'bold and cinematic — asymmetric, dramatic depth, strong contrast, sci-fi inspired, high energy',
+      vibeGuidance: 'Crypto / DeFi aesthetic. Think Coinbase, Ledger, or Binance visuals. Dark backgrounds with neon and electric glow. Futuristic, digital-native, unapologetically bold. Abstract representations of financial flows and digital assets. Neon is welcome here — it is the language of this space.',
+      avoidList: ['traditional banking imagery', 'conservative corporate palettes', 'plain white backgrounds', 'generic office stock photos'],
+    };
+  }
+
+  // ── OCCULT / SPIRITUAL / ESOTERIC / MYSTICAL ─────────────────────────────
+  if (/occult|spiritual|mystic|esoteric|tarot|astrology|metaphysical|ritual|sacred|chakra|crystal|astral|zodiac|divination|shamanic|pagan|occultism|alchemy|hermetic/i.test(haystack)) {
+    return {
+      colorEnergy: 'deep, rich, and atmospheric — burgundy, midnight navy, forest green, aged gold, candlelight amber, deep violet — NEVER neon, NEVER corporate',
+      imageryStyle: 'symbolic and mythic: celestial bodies, ancient symbols, natural elements (fire, water, earth, smoke), ritualistic objects, mysterious candlelit atmosphere',
+      textureLanguage: 'worn parchment, aged wood, velvet, stone, smoke, moonlight, rich fabric, dried botanicals, wax, handcrafted artisan feel',
+      compositionEnergy: 'slow, deliberate, and reverent — centered symmetry, sacred geometry, dramatic chiaroscuro lighting, cinematic mystery and weight',
+      vibeGuidance: 'Esoteric / Occult aesthetic. Think dark academia meets sacred art — deep, atmospheric, intentional. Colors are NEVER neon; they are rich, earthen, and shadowed. Imagery suggests ancient wisdom, mystery, and reverence. Candlelight and moonlight. Natural materials. Feels handcrafted and intentional, not digital.',
+      avoidList: ['neon colors', 'corporate minimalism', 'tech or digital aesthetics', 'bright white backgrounds', 'cheerful smiling stock people'],
+    };
+  }
+
+  // ── HEALTH / WELLNESS / FITNESS / NUTRITION ───────────────────────────────
+  if (/health|wellness|fitness|nutrition|yoga|meditation|supplement|mental health|therapy|coaching|mindfulness|holistic|gut health|biohack|naturopath/i.test(haystack)) {
+    return {
+      colorEnergy: 'warm naturals and soft pastels — sage green, warm white, terracotta, sand, sky blue, lavender — organic, calming, and grounded',
+      imageryStyle: 'human-first and lifestyle-focused: real people in movement or rest, nature settings, healthy food, authentic moments of calm or vitality',
+      textureLanguage: 'natural linen, wood, stone, greenery, morning light, botanical elements, smooth skin, natural fabrics — nothing synthetic-looking',
+      compositionEnergy: 'clean and breathable — generous negative space, natural light, warm and inviting, editorial wellness-magazine quality',
+      vibeGuidance: 'Health / Wellness aesthetic. Think Goop, Headspace, or Whole Foods editorial. Warm, human, natural. Real people (not perfect models) in authentic moments. Earthy organic colors. Natural lighting. Feels genuinely accessible and trustworthy — not clinical, not corporate.',
+      avoidList: ['harsh studio lighting', 'neon colors', 'clinical or pharmaceutical imagery', 'obviously artificial stock-photo people'],
+    };
+  }
+
+  // ── LUXURY / PREMIUM / HIGH-END ───────────────────────────────────────────
+  if (
+    /luxury|premium|high.end|exclusive|bespoke|haute|couture|prestige|elite|artisan|heritage|fine dining|fine jewel/i.test(haystack) ||
+    (ctx.toneKeywords ?? []).some(t => /luxury|premium|exclusive|prestigious|refined|opulent/i.test(t))
+  ) {
+    return {
+      colorEnergy: 'restrained and elegant — champagne gold, ivory, deep charcoal, obsidian black, rich navy — never garish, never bright',
+      imageryStyle: 'aspirational editorial: minimalist product in lush tactile settings, lifestyle scenes rich with texture and depth, craftsmanship close-ups, aspirational human moments',
+      textureLanguage: 'supple leather, polished marble, brushed gold, silk, aged wood, crystal, fine fabric — every texture signals exceptional quality',
+      compositionEnergy: 'refined and deliberate — generous negative space, precise composition, dramatic directional lighting, editorial magazine quality',
+      vibeGuidance: 'Luxury / Premium aesthetic. Think Hermès, Rolex, or Net-a-Porter editorial. Restrained palette — no clutter, no noise. Every element is intentional. Rich textures. Quality is signaled through restraint, not excess. Aspirational but grounded in craft.',
+      avoidList: ['bright saturated colors', 'busy layouts', 'cheap-looking stock photography', 'casual or playful aesthetics', 'emoji-style graphics'],
+    };
+  }
+
+  // ── FINTECH / FINANCIAL SERVICES (non-crypto) ────────────────────────────
+  if (/fintech|finance|banking|investment|trading|wealth management|financial planning|payment|lending|insurance|mortgage|equity|portfolio|sip|mutual fund|systematic/i.test(haystack)) {
+    return {
+      colorEnergy: 'trustworthy and clean — deep blue, teal, forest green, white, silver — confidence-inspiring, never flashy',
+      imageryStyle: 'confidence and human empowerment: professional people making smart financial decisions, growth metaphors (charts, paths, compounding), everyday people achieving financial goals',
+      textureLanguage: 'clean glass, polished surfaces, architectural lines, printed data visualizations, modern digital interfaces with clarity and precision',
+      compositionEnergy: 'structured and assured — clean grid, strong focal point, professional yet approachable, clarity over complexity',
+      vibeGuidance: 'Fintech / Finance aesthetic. Think Stripe, Robinhood, or Betterment. Clean, trustworthy, human-centric. Real people in empowering financial situations. Data shown elegantly. Deep blues and greens. Modern but approachable. Instills trust and competence without being intimidating.',
+      avoidList: ['literal money imagery (coin stacks, dollar bills)', 'chaotic compositions', 'overly corporate boardroom photos', 'neon or overly playful colors'],
+    };
+  }
+
+  // ── B2B SaaS / TECH / SOFTWARE / AUTOMATION ───────────────────────────────
+  if (/saas|software|b2b|enterprise|platform|api|developer|tech startup|productivity|automation|workflow|crm|data analytics|machine learning|artificial intelligence/i.test(haystack)) {
+    return {
+      colorEnergy: 'modern and clear — indigo, violet, teal, cool grays, white — tech-forward yet human',
+      imageryStyle: 'product and people balanced: clean UI in context, teams collaborating, workflow metaphors, before/after transformations, productivity and clarity moments',
+      textureLanguage: 'clean interfaces, frosted glass, smooth gradients, minimal shadows, precise grids, modern sans-serif UI elements as design components',
+      compositionEnergy: 'functional and modern — balanced layout, clear information hierarchy, product-forward but with human warmth',
+      vibeGuidance: 'B2B SaaS / Tech aesthetic. Think Notion, Linear, or Figma. Clean, modern, functional. Show the product solving real problems for real teams. Cool-toned palette. Modern UI elements used as visual design. Smart, efficient energy — professional without being stiff.',
+      avoidList: ['clipart-style illustrations', 'dated corporate stock photos', 'overly complex or cluttered compositions', 'garish or random colors'],
+    };
+  }
+
+  // ── FOOD / HOSPITALITY / BEVERAGE ────────────────────────────────────────
+  if (/food|restaurant|cafe|beverage|drink|cuisine|recipe|culinary|hospitality|bakery|coffee|tea|wine|spirits|catering/i.test(haystack)) {
+    return {
+      colorEnergy: 'warm and appetizing — rich ochre, warm red, terracotta, cream, deep green, warm brown — natural food photography palette',
+      imageryStyle: 'sensorial and textural: close-up food photography, steaming dishes, ingredient stories, cozy dining atmosphere, chef action moments',
+      textureLanguage: 'wood grain, rough linen, ceramic, steam, condensation on glass, fresh ingredients, handmade aesthetic, warm ambient light',
+      compositionEnergy: 'intimate and inviting — close-up detail, overhead flat-lay, candid table settings, golden-hour warmth, shallow depth of field',
+      vibeGuidance: 'Food / Hospitality aesthetic. Think Bon Appétit or Blue Bottle Coffee editorial. Warm, sensorial, inviting. Food shot to look irresistible under natural warm light. Stories of ingredients, craft, and culture. Makes the viewer hungry, thirsty, or nostalgic.',
+      avoidList: ['harsh flash lighting', 'cold blue-toned food photography', 'overly staged unnatural food presentation', 'clinical white backgrounds'],
+    };
+  }
+
+  // ── FASHION / BEAUTY / LIFESTYLE ─────────────────────────────────────────
+  if (/fashion|clothing|apparel|style|beauty|cosmetic|skincare|makeup|lifestyle|streetwear|sustainable fashion|accessories/i.test(haystack)) {
+    return {
+      colorEnergy: 'bold and editorial — either monochromatic with a single accent color, or a rich intentional color story — never generic or accidental',
+      imageryStyle: 'editorial fashion: styled human moments, product in lifestyle context, textural detail shots, emotional human expression, the brand as self-expression',
+      textureLanguage: 'fabric textures, skin, reflective surfaces, natural light falling on objects, editorial backdrops, artful and intentional staging',
+      compositionEnergy: 'editorial and intentional — rule of thirds, strong leading lines, fashion editorial framing, aspirational and art-directed',
+      vibeGuidance: 'Fashion / Beauty aesthetic. Think Vogue, Glossier, or Off-White editorial. Strong visual identity. Color is intentional — either bold or deliberately minimal. People wear or use the brand as a statement. Every shot feels art-directed, not accidental.',
+      avoidList: ['generic stock models', 'plain product-on-white-background', 'corporate imagery', 'unintentional or careless composition'],
+    };
+  }
+
+  // ── EDUCATION / COACHING / PERSONAL DEVELOPMENT ──────────────────────────
+  if (/education|coaching|learning|course|training|skill|mentor|tutoring|personal development|career|leadership|online course|mastermind/i.test(haystack)) {
+    return {
+      colorEnergy: 'inspiring and optimistic — warm yellow, sky blue, forest green, coral — energetic but grounded and credible',
+      imageryStyle: 'transformation and momentum: learners in eureka moments, growth metaphors (paths, stairs, mountains, light), mentor-student warmth, achievement celebrations',
+      textureLanguage: 'notebooks, books, natural light, whiteboards, human hands engaged in learning, real environments — authentic, not staged',
+      compositionEnergy: 'uplifting and clear — clear focal point, upward diagonal energy, open and hopeful, positive human connection, accessible and achievable',
+      vibeGuidance: 'Education / Coaching aesthetic. Think MasterClass or Impact Theory. Inspiring human potential. Real learners with genuine emotions. Growth metaphors that feel earned. Warm, motivating palette. Authentic — not a corporate training video.',
+      avoidList: ['cheesy motivational-poster aesthetics', 'dated classroom stock scenes', 'overly corporate presentation graphics'],
+    };
+  }
+
+  // ── E-COMMERCE / DTC / CONSUMER PRODUCTS ─────────────────────────────────
+  if (/ecommerce|e-commerce|dtc|direct.to.consumer|consumer product|retail|shop|store|brand product|subscription box/i.test(haystack)) {
+    return {
+      colorEnergy: 'vibrant and inviting — brand-defined primary color used boldly, complementary accent colors, energetic and commercial without being garish',
+      imageryStyle: 'product-in-life: real people using the product in aspirational but relatable moments, lifestyle flat-lays, unboxing energy, social proof moments',
+      textureLanguage: 'product materials close-up, packaging detail, lifestyle surfaces, natural and studio lighting mixed, tactile and desirable',
+      compositionEnergy: 'engaging and commercial — clear product hero, lifestyle context, eye-catching for scroll-stopping social feed performance',
+      vibeGuidance: 'DTC / Consumer Brand aesthetic. Think Warby Parker, Away, or Dollar Shave Club. Product is the hero but always shown in real human context. Vibrant brand color. Relatable and aspirational simultaneously. Built for social commerce — should make people want to click buy.',
+      avoidList: ['plain product-only shots with no context', 'generic stock lifestyle photos', 'overly complex or confusing compositions'],
+    };
+  }
+
+  // ── DEFAULT: Modern Brand / Startup ──────────────────────────────────────
+  return {
+    colorEnergy: 'modern and vibrant — bold primary brand color with clean complementary tones, rich and memorable without being chaotic',
+    imageryStyle: 'editorial and human: people in authentic professional or lifestyle situations relevant to the brand, conceptual metaphors, dynamic purposeful compositions',
+    textureLanguage: 'clean modern surfaces, natural light, depth and dimension, purposeful materials that feel real and tactile',
+    compositionEnergy: 'balanced and engaging — rule of thirds, clear subject hierarchy, dynamic yet professional and approachable',
+    vibeGuidance: 'Modern Brand aesthetic. Editorial quality, human-centered, purposeful color use. Real people in real situations that connect to the brand\'s core value proposition. Bold and memorable — scroll-stopping without being gimmicky.',
+    avoidList: ['generic stock photo clichés', 'plain white empty backgrounds', 'flat uninteresting compositions', 'overused corporate imagery'],
+  };
+}
+
 /**
  * Derive a short, catchy on-image headline from post content
  * Prioritizes hook, falls back to first sentence of caption
@@ -89,6 +267,7 @@ function buildAugmentedImagePrompt(
     composition?: string;
     headline?: string;
     subline?: string;
+    vibeSpec?: VibeSpec;
   }
 ): string {
   // Build color hint if provided
@@ -124,6 +303,20 @@ function buildAugmentedImagePrompt(
   * Include ONLY the provided HEADLINE${opts.subline ? ' and SUBLINE' : ''}. No hashtags, URLs, or extra words.`;
   }
 
+  // Brand vibe section — only included when vibe has been derived from brand context
+  let vibeSection = '';
+  if (opts?.vibeSpec) {
+    const v = opts.vibeSpec;
+    vibeSection = `
+- ═══ BRAND VIBE (CRITICAL — MUST MATCH THIS AESTHETIC) ═══
+- Color energy: ${v.colorEnergy}
+- Imagery style: ${v.imageryStyle}
+- Texture language: ${v.textureLanguage}
+- Composition energy: ${v.compositionEnergy}
+- Vibe guidance: ${v.vibeGuidance}
+- Brand-specific avoids: ${v.avoidList.join('; ')}`;
+  }
+
   // Core production spec — quality and format only, do NOT force a visual style
   const augmentationLayer = `
 
@@ -137,7 +330,7 @@ PRODUCTION SPEC (do not override the visual style described above):
 - Composition: ${opts?.composition || 'rule of thirds, clear subject hierarchy, depth layers'} — engaging and scroll-stopping
 - Mood: ${opts?.mood || 'confident, energetic, forward-looking'}
 - Format: 1:1 square, high detail, Instagram-ready, 1024×1024
-- Quality: professional photography or high-end illustration quality, trending on Behance and Dribbble${colorHint}${logoSpec}${typographySpec}`;
+- Quality: professional photography or high-end illustration quality, trending on Behance and Dribbble${colorHint}${vibeSection}${logoSpec}${typographySpec}`;
 
   return basePrompt + augmentationLayer;
 }
@@ -147,10 +340,11 @@ PRODUCTION SPEC (do not override the visual style described above):
  */
 export async function generateInstagramImageWithNanoBanana(
   visualConcept: any,
-  imagePrompt: string, // FIX: Now receives structured prompt, not caption
+  imagePrompt: string,
   brandName?: string,
-  postContent?: any, // NEW: Full post content for deriving headline
-  cinematicBrief?: CinematicBrief // Sprint 3: full director's brief for richer prompt
+  postContent?: any,
+  cinematicBrief?: CinematicBrief,
+  brandContext?: BrandVibeContext // Full brand context for industry-native visual style
 ): Promise<{ imageUrl: string; requestId: string }> {
 
   log('============================================');
@@ -211,8 +405,18 @@ export async function generateInstagramImageWithNanoBanana(
       log('[TERMINAL] 📰 Typography mode: DISABLED (no post content provided)');
     }
 
+    // Derive brand vibe spec from brand context (industry / niche / tone)
+    let vibeSpec: VibeSpec | undefined;
+    if (brandContext) {
+      vibeSpec = deriveVibeSpec(brandContext);
+      log('[TERMINAL] 🎨 Brand vibe derived for industry:', brandContext.industry || 'unspecified');
+      log('[TERMINAL] 🎨 Vibe guidance preview:', vibeSpec.vibeGuidance.substring(0, 120) + '...');
+    } else {
+      log('[TERMINAL] 🎨 No brand context provided — using generic visual spec');
+    }
+
     // Extract options for augmentation layer
-    // Sprint 3: CinematicBrief values take precedence over legacy visualConcept fields
+    // CinematicBrief values take precedence over legacy visualConcept fields
     const augmentationOpts = {
       brandName,
       colors: effectiveColors,
@@ -223,8 +427,9 @@ export async function generateInstagramImageWithNanoBanana(
         ? `${cinematicBrief.mood_word}: ${cinematicBrief.mood_sentence}`
         : (visualConcept?.imagery?.mood || visualConcept?.mood),
       composition: cinematicBrief?.composition_rule || visualConcept?.composition?.balance,
-      headline, // NEW: Pass derived headline
-      subline   // NEW: Pass derived subline
+      headline,
+      subline,
+      vibeSpec, // Industry-native visual style derived from brand context
     };
 
     // FIX: Apply Prompt Augmentation Layer (generation-time only, DB unchanged)
