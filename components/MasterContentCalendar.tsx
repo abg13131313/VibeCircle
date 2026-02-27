@@ -66,6 +66,7 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
   const [briefExpanded, setBriefExpanded] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [publishingEvents, setPublishingEvents] = useState<Set<string>>(new Set());
+  const [showRegenerateWarning, setShowRegenerateWarning] = useState(false);
   
   // Load generated content from Supabase
   useEffect(() => {
@@ -336,6 +337,75 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
       console.log('[TERMINAL] ❌ Error in ensureInstagramImage:', error?.message);
       setIsGeneratingImage(false);
       return null;
+    }
+  };
+
+  /**
+   * Force-regenerate Instagram image, bypassing DB cache.
+   * Deletes/overwrites the existing image in the DB with a freshly generated one.
+   */
+  const forceRegenerateInstagramImage = async (): Promise<void> => {
+    if (!strategyId || !selectedEvent) return;
+    try {
+      setIsGeneratingImage(true);
+
+      const content = selectedEvent.content;
+      const imagePrompt = content?.visual_concept?.image_generation_prompt?.trim()
+        || content?.caption?.trim()
+        || '';
+
+      if (!imagePrompt) {
+        console.log('[TERMINAL] ❌ No image generation prompt available for regeneration');
+        setIsGeneratingImage(false);
+        return;
+      }
+
+      const brief = cinematicBriefs?.[selectedEvent.id] ?? cinematicBriefs?.[content?.post_id];
+      console.log('[TERMINAL] 🔄 Force-regenerating Instagram image for', selectedEvent.id);
+
+      const result = await generateInstagramImageWithNanoBanana(
+        content?.visual_concept,
+        imagePrompt,
+        brandName,
+        content,
+        brief,
+        brandContext
+      );
+
+      let finalImageUrl = result.imageUrl;
+      if (brandLogo) {
+        try {
+          finalImageUrl = await overlayBrandLogo(result.imageUrl, brandLogo);
+        } catch (logoError) {
+          console.log('[TERMINAL] ⚠️ Logo overlay failed:', logoError);
+        }
+      }
+
+      // Overwrite image in DB
+      const allContent = await authDb.content.getByStrategy(strategyId);
+      const contentRecord = allContent.find((item: any) =>
+        item.channel_id === selectedEvent.id &&
+        item.event_id === selectedEvent.id
+      );
+
+      if (contentRecord?.id) {
+        const updatedContent = {
+          ...contentRecord.content,
+          generated_image_url: finalImageUrl,
+          image_generated_at: new Date().toISOString()
+        };
+        await authDb.content.update(contentRecord.id, { content: updatedContent });
+        if (loadedContent[selectedEvent.id]) {
+          loadedContent[selectedEvent.id].content = updatedContent;
+        }
+        console.log('[TERMINAL] ✅ New image saved to DB (old image overwritten)');
+      }
+
+      setGeneratedImage(finalImageUrl);
+    } catch (error: any) {
+      console.log('[TERMINAL] ❌ Force-regeneration failed:', error?.message);
+    } finally {
+      setIsGeneratingImage(false);
     }
   };
 
@@ -1403,6 +1473,79 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
         </div>
       )}
       
+      {/* Regenerate Image Warning Dialog */}
+      {showRegenerateWarning && (
+        <div style={{
+          position: 'fixed',
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          backgroundColor: 'rgba(0, 0, 0, 0.75)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          zIndex: 9999,
+        }}>
+          <div style={{
+            backgroundColor: '#fff',
+            borderRadius: '12px',
+            padding: '32px',
+            maxWidth: '460px',
+            width: '90%',
+            boxShadow: '0 20px 60px rgba(0,0,0,0.4)',
+            textAlign: 'center',
+          }}>
+            <div style={{ fontSize: '48px', marginBottom: '16px' }}>⚠️</div>
+            <h2 style={{ fontSize: '20px', fontWeight: '700', color: '#111827', margin: '0 0 12px 0' }}>
+              Replace Current Image?
+            </h2>
+            <p style={{ fontSize: '14px', color: '#6B7280', lineHeight: '1.6', margin: '0 0 8px 0' }}>
+              A new image will be generated using AI. Your current image will be{' '}
+              <strong style={{ color: '#DC2626' }}>permanently deleted</strong> and cannot be recovered.
+            </p>
+            <p style={{ fontSize: '13px', color: '#9CA3AF', margin: '0 0 28px 0' }}>
+              Are you sure you want to continue?
+            </p>
+            <div style={{ display: 'flex', gap: '12px', justifyContent: 'center' }}>
+              <button
+                onClick={() => setShowRegenerateWarning(false)}
+                style={{
+                  padding: '10px 24px',
+                  border: '2px solid #E5E7EB',
+                  borderRadius: '8px',
+                  backgroundColor: '#fff',
+                  color: '#374151',
+                  fontSize: '14px',
+                  fontWeight: '600',
+                  cursor: 'pointer',
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => {
+                  setShowRegenerateWarning(false);
+                  forceRegenerateInstagramImage();
+                }}
+                style={{
+                  padding: '10px 24px',
+                  border: 'none',
+                  borderRadius: '8px',
+                  backgroundColor: '#DC2626',
+                  color: '#fff',
+                  fontSize: '14px',
+                  fontWeight: '600',
+                  cursor: 'pointer',
+                }}
+              >
+                Yes, Generate New Image
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Content View Modal */}
       {showContentModal && selectedEvent && (
         <div style={{
@@ -1506,18 +1649,11 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
                               </button>
                             )}
                             <button
-                              onClick={async () => {
-                                // FIX: Use DB-first approach for manual regeneration too
-                                if (strategyId && selectedEvent) {
-                                  const imageUrl = await ensureInstagramImage(
-                                    strategyId,
-                                    selectedEvent.id,
-                                    selectedEvent.id,
-                                    selectedEvent.content
-                                  );
-                                  if (imageUrl) {
-                                    setGeneratedImage(imageUrl);
-                                  }
+                              onClick={() => {
+                                if (generatedImage) {
+                                  setShowRegenerateWarning(true);
+                                } else {
+                                  forceRegenerateInstagramImage();
                                 }
                               }}
                               disabled={isGeneratingImage}
