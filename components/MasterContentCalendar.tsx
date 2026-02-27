@@ -90,14 +90,22 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
         const contentMap: any = {};
         content.forEach((item: any) => {
           // FIX: Derive UI status from content presence (defensive)
-          // NEVER trust DB status alone - always verify content exists
-          const hasContent = !!(item.content && (
-            item.content.caption || 
-            item.content.hook || 
-            item.content.text || 
-            item.content.title ||
-            Object.keys(item.content).length > 0
-          ));
+          // NEVER trust DB status alone - always verify content exists.
+          // Also reject arrays — extractJSON can fall back to returning just the
+          // hashtags array when the full LinkedIn JSON fails to parse, which results
+          // in a blank modal even though has_content appears true.
+          const hasContent = !!(
+            item.content &&
+            !Array.isArray(item.content) &&
+            (
+              item.content.caption ||
+              item.content.hook ||
+              item.content.post_text ||
+              item.content.text ||
+              item.content.title ||
+              Object.keys(item.content).length > 0
+            )
+          );
           
           const derivedStatus = hasContent ? 'generated' : 'not_generated';
           
@@ -164,14 +172,21 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
       Object.keys(generatedContent).forEach(key => {
         const item = generatedContent[key];
         if (item && item.channel_id) {
-          // FIX: Derive status from content presence (defensive)
-          const hasContent = !!(item.content && (
-            item.content.caption || 
-            item.content.hook || 
-            item.content.text || 
-            item.content.title ||
-            Object.keys(item.content).length > 0
-          ));
+          // FIX: Derive status from content presence (defensive).
+          // Reject arrays — malformed LinkedIn content can be stored as just the
+          // hashtags array, which has Object.keys().length > 0 but no real fields.
+          const hasContent = !!(
+            item.content &&
+            !Array.isArray(item.content) &&
+            (
+              item.content.caption ||
+              item.content.hook ||
+              item.content.post_text ||
+              item.content.text ||
+              item.content.title ||
+              Object.keys(item.content).length > 0
+            )
+          );
           
           // Use channel_id as the key (matches eventId format used in calendar)
           merged[item.channel_id] = {
@@ -687,10 +702,17 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
           const suggestion = linkedinChannel.content_suggestions?.[idx];
           const eventId = `linkedin_week${week + 1}_post${idx + 1}`;
           
-          // Check if THIS SPECIFIC content exists (by exact eventId match)
-          const hasContent = !!mergedContent[eventId];
-          const contentData = mergedContent[eventId]?.content || null;
-          
+          // Check if THIS SPECIFIC content exists with a valid post_text field.
+          // Reject plain arrays — malformed LinkedIn content stored as a hashtags
+          // array would pass !!mergedContent[eventId] but has no post_text.
+          const contentEntry = mergedContent[eventId];
+          const contentData = (
+            contentEntry?.content &&
+            !Array.isArray(contentEntry.content) &&
+            contentEntry.content.post_text
+          ) ? contentEntry.content : null;
+          const hasContent = !!contentData;
+
           events.push({
             id: eventId,
             channel: 'LinkedIn',
@@ -1997,25 +2019,41 @@ export const MasterContentCalendar: React.FC<ContentCalendarProps> = ({
                   {/* LINKEDIN */}
                   {selectedEvent.channel === 'LinkedIn' && (
                     <div>
-                      <div style={{ marginBottom: '24px' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-                          <h3 style={{ fontSize: '16px', fontWeight: '700', color: '#374151', margin: 0 }}>💼 LinkedIn Post (Ready to Post)</h3>
+                      {selectedEvent.content?.post_text ? (
+                        <div style={{ marginBottom: '24px' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                            <h3 style={{ fontSize: '16px', fontWeight: '700', color: '#374151', margin: 0 }}>💼 LinkedIn Post (Ready to Post)</h3>
+                            <button
+                              onClick={() => copyToClipboard(selectedEvent.content.post_text + (selectedEvent.content.hashtags ? '\n\n' + selectedEvent.content.hashtags.map((t: string) => '#' + t).join(' ') : ''))}
+                              style={{ backgroundColor: colors.primary, color: 'white', padding: '8px 16px', border: 'none', borderRadius: '6px', fontSize: '13px', fontWeight: '600', cursor: 'pointer' }}
+                            >
+                              📋 Copy Full Post
+                            </button>
+                          </div>
+                          <div style={{ backgroundColor: '#F9FAFB', padding: '20px', borderRadius: '8px', fontSize: '15px', lineHeight: '1.7', color: '#1F2937', whiteSpace: 'pre-wrap', fontFamily: 'system-ui', border: '2px solid #E5E7EB' }}>
+                            {selectedEvent.content.post_text}
+                            {selectedEvent.content.hashtags && Array.isArray(selectedEvent.content.hashtags) && (
+                              <div style={{ marginTop: '16px', color: colors.primary, fontWeight: '500' }}>
+                                {selectedEvent.content.hashtags.map((tag: string) => '#' + tag).join(' ')}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      ) : (
+                        <div style={{ padding: '32px', textAlign: 'center', backgroundColor: '#FEF3C7', borderRadius: '8px', border: '2px solid #F59E0B' }}>
+                          <div style={{ fontSize: '32px', marginBottom: '12px' }}>⚠️</div>
+                          <p style={{ fontSize: '16px', fontWeight: '700', color: '#92400E', margin: '0 0 8px 0' }}>Content saved incorrectly</p>
+                          <p style={{ fontSize: '14px', color: '#78350F', margin: '0 0 16px 0' }}>
+                            The post text could not be retrieved — this is caused by a JSON parsing issue during generation. Please close this modal and click <strong>Generate</strong> again to recreate this post.
+                          </p>
                           <button
-                            onClick={() => copyToClipboard(selectedEvent.content.post_text + (selectedEvent.content.hashtags ? '\n\n' + selectedEvent.content.hashtags.map((t: string) => '#' + t).join(' ') : ''))}
-                            style={{ backgroundColor: colors.primary, color: 'white', padding: '8px 16px', border: 'none', borderRadius: '6px', fontSize: '13px', fontWeight: '600', cursor: 'pointer' }}
+                            onClick={() => setShowContentModal(false)}
+                            style={{ backgroundColor: '#F59E0B', color: 'white', padding: '10px 20px', border: 'none', borderRadius: '6px', fontSize: '14px', fontWeight: '600', cursor: 'pointer' }}
                           >
-                            📋 Copy Full Post
+                            Close & Regenerate
                           </button>
                         </div>
-                        <div style={{ backgroundColor: '#F9FAFB', padding: '20px', borderRadius: '8px', fontSize: '15px', lineHeight: '1.7', color: '#1F2937', whiteSpace: 'pre-wrap', fontFamily: 'system-ui', border: '2px solid #E5E7EB' }}>
-                          {selectedEvent.content.post_text}
-                          {selectedEvent.content.hashtags && (
-                            <div style={{ marginTop: '16px', color: colors.primary, fontWeight: '500' }}>
-                              {selectedEvent.content.hashtags.map((tag: string) => '#' + tag).join(' ')}
-                            </div>
-                          )}
-                        </div>
-                      </div>
+                      )}
                     </div>
                   )}
 

@@ -2793,7 +2793,28 @@ Make it human, specific, and impossible to skim. The reader should finish it thi
       systemInstruction,
       model
     );
-    return extractJSON(response.text || '{}');
+
+    const responseText = response.text || '{}';
+
+    // Try direct JSON parse first (backend enforces responseMimeType: 'application/json')
+    let parsed: any;
+    try {
+      parsed = JSON.parse(responseText);
+    } catch (_) {
+      // Fall back to extractJSON for resilience (handles markdown code fences etc.)
+      parsed = extractJSON(responseText);
+    }
+
+    // Validate that the result is a proper content object with required post_text field.
+    // extractJSON can fall back to array extraction (e.g. returning just the hashtags
+    // array) when the full JSON fails to parse — that would cause a blank modal.
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || !parsed.post_text) {
+      console.error('[TERMINAL] ❌ LinkedIn content missing post_text. Raw response (first 300 chars):', responseText.substring(0, 300));
+      throw new Error('LinkedIn content generation returned incomplete data (missing post_text). Retrying...');
+    }
+
+    console.log('[TERMINAL] ✅ LinkedIn content validated — post_text present, length:', parsed.post_text.length);
+    return parsed;
   });
 };
 
