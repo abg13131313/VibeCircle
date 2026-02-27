@@ -4,6 +4,62 @@
  */
 
 /**
+ * Escape control characters that appear inside JSON string values.
+ * Uses a state machine so that control chars in JSON whitespace (outside strings)
+ * are left untouched — only chars inside quoted string values are escaped.
+ */
+function escapeControlCharsInJSON(str: string): string {
+  let result = '';
+  let inString = false;
+  let i = 0;
+
+  while (i < str.length) {
+    const ch = str[i];
+    const code = str.charCodeAt(i);
+
+    if (inString) {
+      if (ch === '\\') {
+        // Escape sequence — copy the backslash and the next char verbatim
+        result += ch;
+        i++;
+        if (i < str.length) {
+          result += str[i];
+          i++;
+        }
+        continue;
+      }
+      if (ch === '"') {
+        // End of string
+        inString = false;
+        result += ch;
+        i++;
+        continue;
+      }
+      if (code < 0x20) {
+        // Raw control character inside a string value — must be escaped
+        switch (code) {
+          case 0x08: result += '\\b'; break; // backspace
+          case 0x09: result += '\\t'; break; // tab
+          case 0x0A: result += '\\n'; break; // newline
+          case 0x0C: result += '\\f'; break; // form feed
+          case 0x0D: result += '\\r'; break; // carriage return
+          default:   result += `\\u${code.toString(16).padStart(4, '0')}`; break;
+        }
+        i++;
+        continue;
+      }
+    } else if (ch === '"') {
+      inString = true;
+    }
+
+    result += ch;
+    i++;
+  }
+
+  return result;
+}
+
+/**
  * Extract and parse JSON from an AI response string.
  * Handles code blocks, brace extraction, trailing commas, control characters,
  * and falls back to structured markdown parsing.
@@ -22,7 +78,12 @@ export const extractJSON = (text: string): any => {
     try {
       return JSON.parse(codeBlockMatch[1].trim());
     } catch (_) {
-      // continue
+      // continue — try the control-char fix on the code block content too
+      try {
+        return JSON.parse(escapeControlCharsInJSON(codeBlockMatch[1].trim()));
+      } catch (_2) {
+        // continue
+      }
     }
   }
 
@@ -36,18 +97,21 @@ export const extractJSON = (text: string): any => {
     try {
       return JSON.parse(jsonStr);
     } catch (_) {
-      // Attempt common fixes
-      const fixed = jsonStr
-        .replace(/,(\s*[}\]])/g, '$1')            // Remove trailing commas
-        .replace(/[\u0000-\u001F\u007F-\u009F]/g, '') // Remove control characters
-        .replace(/\n/g, '\\n')
-        .replace(/\r/g, '\\r')
-        .replace(/\t/g, '\\t');
+      // Fix 1: remove trailing commas only, then escape control chars inside strings
+      // (escapeControlCharsInJSON preserves newlines outside strings as valid whitespace)
+      const withoutTrailingCommas = jsonStr.replace(/,(\s*[}\]])/g, '$1');
+      const fixedControlChars = escapeControlCharsInJSON(withoutTrailingCommas);
 
       try {
-        return JSON.parse(fixed);
-      } catch (_) {
-        // continue
+        return JSON.parse(fixedControlChars);
+      } catch (_2) {
+        // Fix 2: also strip any remaining non-printable chars outside the string range
+        const stripped = fixedControlChars.replace(/[\u007F-\u009F]/g, '');
+        try {
+          return JSON.parse(stripped);
+        } catch (_3) {
+          // continue
+        }
       }
     }
   }

@@ -50,7 +50,9 @@ async function callGeminiBackend(
     throw error;
   }
 
-  const data = await response.json();
+  const data = await response.json().catch(() => {
+    throw new Error('Backend returned a non-JSON response – please try again.');
+  });
   return { text: data.text || '' };
 }
 
@@ -352,7 +354,12 @@ async function withRetry<T>(fn: () => Promise<T>, maxRetries = 5): Promise<T> {
         errorMessage.includes('503') ||
         errorMessage.includes('unavailable') ||
         errorMessage.includes('no valid json found') ||
-        errorMessage.includes('invalid json response');
+        errorMessage.includes('invalid json response') ||
+        errorMessage.includes('control character') ||
+        errorMessage.includes('json at position') ||
+        errorMessage.includes('bad escape') ||
+        errorMessage.includes('unexpected token') ||
+        errorMessage.includes('unterminated string');
 
       if (isTransient && i < maxRetries - 1) {
         // 429 → start with a longer base wait (15 s) to let quota refill
